@@ -241,6 +241,7 @@ const NEXT: Record<string, string[]> = {
     'Add the `sharp` package to the root devDependencies (contact sheets).',
     'apps/ios/project.yml: name the app and its scheme like `app` in the setup file, put Config/Base.xcconfig under configFiles, and add unit and UI test targets (references/iphone.md).',
     'scripts/ios-release.ts: list every registered bundle id.',
+    'Does another project build on the same Mac? It has to join the shared line too (references/iphone.md).',
     'Take any .xcodeproj out of git: XcodeGen makes it. On the Mac run `bun ios:compile`, then `bun ios:testflight install`.',
   ],
   'ios-runner': [

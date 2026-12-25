@@ -28,6 +28,16 @@ What `--parts ios` expects of the app, how to turn each piece on, and what it wa
 - **Private:** use the Mac's own runners (`runner: self-hosted`). They cost nothing, and GitHub's macOS minutes are billed.
 - **Public:** the installer refuses self-hosted runners, because a stranger's pull request could run code on the Mac. Run the iPhone commands in a session on the Mac. TestFlight still works: the agent looks every ten minutes. Check GitHub's current pricing before using its macOS machines.
 
+## Several projects on one Mac
+
+Each project has its own lanes, so two or three of them together can start far more than the Mac can do: on a Mac with 18 processors, nine jobs at once pushed the load past 900 and made tests fail at random. `scripts/mac-slots.ts` is the one line they all stand in. The first job installs it for the whole Mac, and an older copy never replaces a newer one.
+
+- An app set up with this part is in the line already.
+- An app with a queue of its own copies `scripts/mac-slots.ts` and its test, then calls `takeSlot({ project, job })` right after it has its lane: lane first, slot second, in every project, so two jobs never wait for each other. A shell script uses `mac-slots run … -- <command>`.
+- It only helps with every project in it. Jobs outside still count, since it measures how busy the processors are, but they never wait their turn.
+- `person` is for a job somebody waits on and for TestFlight, `quick` for about a minute's work, `later` for what can wait for the night.
+- `bun scripts/mac-slots.ts set --floor 2 --max 6` changes the numbers for everybody. Measure before raising them.
+
 ## What made it fast
 
 Measured on the app this came from, December 2026:

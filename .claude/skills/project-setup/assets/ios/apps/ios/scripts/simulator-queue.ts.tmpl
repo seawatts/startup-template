@@ -11,7 +11,9 @@
 // fail, Ctrl-C or a killed session) only its lane's simulators are shut
 // down: a simulator someone else booted is never touched. A lock whose
 // process is gone is taken over, however long a live one runs, and the lane's
-// next run stops an xcodebuild a killed run left behind. Every run appends
+// next run stops an xcodebuild a killed run left behind. A lane is a simulator
+// of this project's own; how many runs start at once, among every project on
+// the Mac, is decided by scripts/mac-slots.ts. Every run appends
 // its wait and run time to runs.jsonl beside the locks.
 import { spawnSync } from 'node:child_process';
 import {
@@ -30,6 +32,7 @@ import {
 } from 'node:fs';
 import { availableParallelism, homedir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
+import { takeSlot } from '../../../scripts/mac-slots';
 
 /** Where the lane locks, the lane checkouts and the run log live. */
 export const QUEUE_DIR =
@@ -59,13 +62,6 @@ export const RUN_LOG = 'runs.jsonl';
 /** A lock folder just made, before its holder file is written. */
 const FRESH_MS = 30 * 1000;
 const POLL_MS = 5 * 1000;
-/**
- * How long a queued run defers to xcodebuild runs that skipped the queue, on
- * a Mac with no room for one more (`hasRoom`). It holds its lane meanwhile,
- * so this stays short: at ten minutes it cost 44 of 198 jobs about 220
- * minutes in a week.
- */
-export const OUTSIDE_WAIT_MS = 2 * 60 * 1000;
 /** How long a leftover xcodebuild gets to stop before it is killed. */
 const LEFTOVER_STOP_MS = 10 * 1000;
 /** Slack between a process's start in `ps` and the clock in its lock. */
@@ -318,20 +314,6 @@ export function outsideBuilds(
 }
 
 /**
- * Whether the Mac holds the lanes in use (this run's too) and the builds
- * outside the queue at once. An outside build weighs about what a lane does,
- * and the Mac has a set number of those; waiting whenever there was one cost
- * 24 of 31 runs two minutes each with most lanes free.
- */
-export function hasRoom(
-  lanesInUse: number,
-  outside: number,
-  lanes = LANE_COUNT,
-): boolean {
-  return lanesInUse + outside <= lanes;
-}
-
-/**
  * What an outside build is, for the log: its action and its project, never
  * the whole command line.
  */
@@ -386,16 +368,6 @@ export function outsideRuns(
     })),
     holders,
   ).map((pid) => ({ command: commands.get(pid) ?? '', pid }));
-}
-
-/** How many lanes a live run holds. */
-function lanesInUse(dir: string): number {
-  let held = 0;
-  for (let lane = 1; lane <= LANE_COUNT; lane++) {
-    const holder = readHolder(laneLock(lane, dir));
-    if (holder && processAlive(holder.pid)) held++;
-  }
-  return held;
 }
 
 /**
@@ -541,12 +513,21 @@ export function summarizeRuns(runs: RunRecord[], since: number): string {
 }
 
 /**
- * Waits for a free lane, then holds it until this process exits, and returns
- * the lane's number.
+ * Waits for a free lane, then for a slot in the line every project on the Mac
+ * shares (scripts/mac-slots.ts), holds both until this process exits, and
+ * returns the lane's number.
  */
 export async function acquire(
   command: string,
-  options: { dir?: string; keepBooted?: boolean; lane?: number } = {},
+  options: {
+    dir?: string;
+    keepBooted?: boolean;
+    lane?: number;
+    /** Somebody waits on it, such as the app opened for a person. */
+    person?: boolean;
+    /** About a minute's work. */
+    quick?: boolean;
+  } = {},
 ): Promise<number> {
   const dir = options.dir ?? QUEUE_DIR;
   // A run that names its lane (`{{ENV}}_IOS_LANE=<n> bun ios:locked`) waits
@@ -608,7 +589,7 @@ export async function acquire(
   }
   currentLane = lane;
   const lock = laneLock(lane, dir);
-  const started = Date.now();
+  let started = Date.now();
   // The holder file says when the run started, not when it queued.
   writeFileSync(join(lock, HOLDER_FILE), JSON.stringify({ ...me, started }));
   console.log(`Running in lane ${lane}.`);
@@ -641,29 +622,17 @@ export async function acquire(
       process.exit(130);
     });
   await stopLeftovers(lane, dir);
-  // Runs that skipped the queue compete for the same CPU and memory: when the
-  // Mac is full, give them a while to finish, then go ahead (their simulators
-  // are never touched either way).
-  const waitedSince = Date.now();
-  let said = false;
-  for (;;) {
-    const outside = outsideRuns(dir);
-    if (outside.length === 0) break;
-    const room = hasRoom(lanesInUse(dir), outside.length);
-    if (!said) {
-      const list = outside
-        .map((each) => describeOutside(each.pid, each.command))
-        .join('; ');
-      console.log(
-        room
-          ? `Going ahead beside xcodebuild outside the queue (${list}).`
-          : `The Mac is full; waiting up to ${OUTSIDE_WAIT_MS / 60000} minutes for xcodebuild outside the queue (${list}).`,
-      );
-      said = true;
-    }
-    if (room || Date.now() - waitedSince >= OUTSIDE_WAIT_MS) break;
-    await sleep(POLL_MS);
-  }
+  // Other projects build on this Mac too, so the run also waits for a slot in
+  // the line they all share. It gives the slot back as it ends.
+  await takeSlot({
+    job: command,
+    later: process.env.GITHUB_EVENT_NAME === 'schedule',
+    person: options.person,
+    project: '{{SLUG}}',
+    quick: options.quick,
+    since: queued,
+  });
+  started = Date.now();
   return lane;
 }
 

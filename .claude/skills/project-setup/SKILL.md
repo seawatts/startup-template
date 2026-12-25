@@ -13,7 +13,7 @@ Set up one part at a time, prove it works, then start the next. A schedule over 
 | --- | --- | --- |
 | `checks` | `bun premerge`, `bun pr:merge` and `bun regression`: checks that skip what already passed, throwaway test databases, the issue format, migration numbering | Postgres 16 or 17 where tests run |
 | `release` | A merge to `main` migrates, deploys only when the web app changed, probes production, and opens an issue when it fails | `checks` |
-| `ios` | The simulator queue, warm builds, screenshots, archives, automatic TestFlight, and the cleanup | `checks`, `release`, a Mac |
+| `ios` | The simulator queue, one line shared by every project on the Mac, warm builds, screenshots, archives, automatic TestFlight, and the cleanup | `checks`, `release`, a Mac |
 | `cleanup` | `bun mac:cleanup`: clears this project's old builds, dependencies, simulators and test results from the Mac every three days | a Mac |
 | `stress` | `bun stress`: made-up cases by the hundred from repeatable seeds, a guide to writing them, and a skill that fixes what they find | `checks` |
 | `schedules` | Skills for daily triage, burn-down, weekly triage, dependency updates, full regression and weekly upkeep | `checks` |

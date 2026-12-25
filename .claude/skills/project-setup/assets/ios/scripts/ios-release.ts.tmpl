@@ -33,6 +33,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquire } from '../apps/ios/scripts/simulator-queue';
+import { takeSlot } from './mac-slots';
 import {
   marketingVersion,
   openVersion,
@@ -253,8 +254,11 @@ async function main(args: string[]) {
   // An archive builds for a device and boots no simulator. A hand-run archive
   // still waits in the queue like a test run, but the TestFlight agent's
   // upload does not: it once sat over an hour behind one UI test, and its
-  // own lock (.testflight-lock) already keeps it to one at a time.
+  // own lock (.testflight-lock) already keeps it to one at a time. It takes a
+  // slot in the line all projects share, where a person's job goes first.
   if (!dryRun && !upload) await acquire('bun ios:archive');
+  if (!dryRun && upload)
+    await takeSlot({ job: 'TestFlight', person: true, project: '{{SLUG}}' });
   const signIn = dryRun ? undefined : authenticationKeyFromEnv(process.env);
   console.log(
     signIn
