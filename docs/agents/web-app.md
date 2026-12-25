@@ -30,6 +30,7 @@
 ## Server
 
 - `src/server/api.ts` hands `/api/**`, `/s/**` and the OAuth addresses to the same app `apps/server` runs ([server.md](server.md)). A new API path needs no file here.
+- `src/server/built-pages.ts` sends the built HTML of public pages, compressed, on our own server; on Vercel the CDN does. Scripts and styles are compressed by the build. Pages rendered per request and API answers leave our own server uncompressed, so put a proxy that compresses in front of it.
 - `src/server/start.ts` runs once when a server starts: error reports, workflows, and on a hosted server the database connections.
 - A request that throws is reported from Nitro's `error` hook and a page whose loader throws from `src/server.ts`, both through `src/server/report-error.ts` ([observability.md](observability.md)).
 

@@ -79,9 +79,23 @@ export default defineConfig({
     // One server for pages and the API: a Vercel function on Vercel, a Bun
     // server anywhere else. `bunVersion` in vercel.json picks the runtime.
     nitro({
-      handlers: apiUrl
-        ? []
-        : apiRoutes.map((route) => ({ handler: './src/server/api.ts', route })),
+      // Vercel compresses what it serves; our own server sends these copies.
+      compressPublicAssets: !env.VERCEL,
+      handlers: [
+        ...(apiUrl ? [] : apiRoutes).map((route) => ({
+          handler: './src/server/api.ts',
+          route,
+        })),
+        ...(env.VERCEL
+          ? []
+          : [
+              {
+                handler: './src/server/built-pages.ts',
+                middleware: true,
+                route: '/**',
+              },
+            ]),
+      ],
       plugins: ['./src/server/start.ts'],
       preset: env.VERCEL ? 'vercel' : 'bun',
       routeRules: apiUrl
