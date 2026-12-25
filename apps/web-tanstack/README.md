@@ -17,7 +17,7 @@ Builds and dev servers, from cold:
 | --- | --- | --- |
 | Production build, whole Next app (33 pages + API) | 43 s | n/a |
 | Production build, the same two pages only | 28–33 s | 5.5–8 s |
-| Dev server until both pages answer | 18.8 s | 3.3 s |
+| Dev server until both pages answer | 17–21 s | 3–7 s |
 
 Downloads on a first visit (gzip, what the browser fetched):
 
@@ -48,7 +48,9 @@ Notes:
 
 - The fonts are the Next app's `geist` fonts: preloaded on every page, but the CSS never uses them, so the page looks the same without them. That is a template fix either way.
 - The images are bigger here because `next/image` resizes them and the adapter does not. TanStack Start has no image service, so a real move needs one (or images sized at build time).
-- PostHog is left out of the timing in both apps. Both ship it in their main bundle (about 340 kB before gzip), which is most of the JavaScript gap left to win.
+- The phone home page gap is not the fonts: with them blocked, Next.js still took about 1.4 s against 0.6 s. The cause was not traced, and single Next.js loads ranged from 0.7 to 1.7 s.
+- These are emulated phones on a local server, not real devices or a hosted deployment.
+- PostHog is left out of the timing in both apps. Both ship its library in the main bundle: roughly 110 to 120 kB gzipped, about a quarter of the JavaScript, so loading it later is a win in either framework.
 - Tailwind's `@source '../../../apps/**'` in `packages/ui` did not reach the route-group folders through the Vite plugin, so `src/styles.css` names the source folder itself.
 
 ## Running it
