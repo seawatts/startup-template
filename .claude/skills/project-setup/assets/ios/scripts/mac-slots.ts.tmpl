@@ -1,0 +1,623 @@
+// One line for the heavy jobs of every project on the Mac.
+//
+// Xcode builds, simulators and long renders from several projects share one
+// computer. Each such job asks here for a slot before it starts and gives it
+// back when it ends. This file is the whole program: no packages, no server.
+// It is installed once, outside every checkout, and every project calls that
+// one copy:
+//
+//   S=~/Library/Application\ Support/mac-slots/mac-slots
+//   "$S" run --project {{SLUG}} --job "ios:test" -- <command…>
+//                      waits for a slot, runs the command, gives it back
+//   "$S" hold --project {{SLUG}} --job "ios:test" --pid $$
+//                      waits for a slot, then returns; the process `--pid`
+//                      has it until it ends or calls `release --pid $$`
+//   "$S" status        who runs, who waits and the last jobs, as JSON
+//   "$S" set --floor 2 --max 6
+//   bun scripts/mac-slots.ts install     this copy, unless a newer one is there
+//
+// Several projects carry this file, so keep it the same in all of them: fix it
+// in one, raise VERSION, and copy it to the others.
+//
+// `--person` is for a job somebody waits on, such as an install on a phone;
+// `--quick` for about a minute's work; `--later` for what can wait for quiet,
+// such as a nightly suite; `--since <ms>` for when it was first
+// asked for, if it has already waited in a line of its own.
+//
+// How many run: `floor` jobs always may. More start, up to `max`, only while
+// the processors have time to spare, whoever is using them, so work that
+// never asked here counts too.
+//
+// Who is next: a job a person waits on, then any that has waited
+// OLD_AFTER_MS, then quick ones, then the rest, then those for later, which
+// count as old only after LATER_AFTER_MS; among equals the project with
+// the fewest jobs running, then the longest wait.
+//
+// Nothing can keep the line shut. A slot belongs to a process: when that is
+// gone, or has done no work for HUNG_AFTER_MS, or has run for LONGEST_MS, the
+// next job may start. This program ends no job. A waiting job that has
+// stopped asking is passed over. The state is an SQLite file, whose locks
+// vanish with the process that held them.
+import { Database } from 'bun:sqlite';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
+import { cpus, homedir } from 'node:os';
+import { join } from 'node:path';
+
+/** Raised with every change to this file, so that an older checkout never
+ * installs itself over a newer copy. */
+export const VERSION = 2;
+
+/** Where the installed copy and its state live, for every project. */
+export const HOME =
+  process.env.MAC_SLOTS_DIR ??
+  join(homedir(), 'Library/Application Support/mac-slots');
+
+export type Limits = { floor: number; max: number };
+export const LIMITS: Limits = { floor: 2, max: 6 };
+
+/** The share of the processors that has to be free for one more job. */
+export const SPARE = 0.2;
+/** How long after a job starts the processors say nothing about it yet. */
+const SETTLE_MS = 15_000;
+/** The stretch of time the spare share is measured over, at least and at
+ * most. */
+const MEASURE_MS = { least: 15_000, most: 30_000 };
+/** A job that has waited this long is passed only by people's. */
+export const OLD_AFTER_MS = 15 * 60_000;
+/** The same for a job that can wait. Short enough for a nightly suite whose
+ * runner counts its wait towards a time limit. */
+export const LATER_AFTER_MS = 60 * 60_000;
+/** A running job whose processes used no processor time for this long. */
+export const HUNG_AFTER_MS = 20 * 60_000;
+export const LONGEST_MS = 6 * 60 * 60_000;
+/** A waiting job that has not asked for this long is passed over. */
+export const SILENT_MS = 30_000;
+const POLL_MS = 2_000;
+
+export type Waiting = {
+  id: number;
+  project: string;
+  job: string;
+  person: number;
+  quick: number;
+  later: number;
+  /** When it was first asked for, and when it last asked, ms since 1970. */
+  since: number;
+  seen: number;
+  /** The process that will have the slot, and the one asking for it, each
+   * with its start time, since process numbers are used again. */
+  owner: number;
+  ownerBorn: string;
+  asker: number;
+  askerBorn: string;
+};
+
+export type Running = {
+  id: number;
+  project: string;
+  job: string;
+  since: number;
+  began: number;
+  owner: number;
+  ownerBorn: string;
+  /** Processor seconds of its processes at the last look, and when that last
+   * changed. */
+  cpu: number;
+  activeAt: number;
+};
+
+/** The waiting jobs in the order they go. */
+export function inLine(waiting: Waiting[], running: Running[], now: number) {
+  const place = (w: Waiting) => {
+    if (w.person) return 0;
+    if (now - w.since >= (w.later ? LATER_AFTER_MS : OLD_AFTER_MS)) return 1;
+    if (w.later) return 4;
+    return w.quick ? 2 : 3;
+  };
+  const has = (project: string) =>
+    running.filter((r) => r.project === project).length;
+  return waiting
+    .filter((w) => now - w.seen < SILENT_MS)
+    .sort(
+      (a, b) =>
+        place(a) - place(b) ||
+        // Old ones go by age alone, or a busy project's could wait for ever.
+        (place(a) === 1 ? 0 : has(a.project) - has(b.project)) ||
+        a.since - b.since ||
+        a.id - b.id,
+    );
+}
+
+/** Whether one more job may start beside `running` others, with `spare` of
+ * the processors free (undefined while that is not known yet). */
+export function mayStart(
+  running: number,
+  { floor, max }: Limits,
+  spare: number | undefined,
+  person = false,
+) {
+  if (running < floor) return true;
+  // One slot more for a person, so that a full Mac never keeps one waiting.
+  if (person) return running <= max;
+  return running < max && spare !== undefined && spare >= SPARE;
+}
+
+/** Why a running job no longer counts, if it doesn't. */
+export function lost(
+  job: Pick<Running, 'began' | 'activeAt'>,
+  isThere: boolean,
+  now: number,
+) {
+  if (!isThere) return 'ended';
+  if (now - job.activeAt >= HUNG_AFTER_MS) return 'hung';
+  if (now - job.began >= LONGEST_MS) return 'too long';
+  return undefined;
+}
+
+export type Process = {
+  pid: number;
+  parent: number;
+  cpu: number;
+  born: string;
+};
+
+/** `ps`'s processor time, `[dd-][hh:]mm:ss[.cc]`, in seconds. */
+export function seconds(time: string) {
+  const [clock = '', days = '0'] = time.split('-').reverse();
+  const inDay = clock
+    .split(':')
+    .reduce((sum, part) => sum * 60 + Number(part), 0);
+  return Number(days) * 24 * 3600 + inDay;
+}
+
+export function readProcesses(listing: string): Process[] {
+  return listing.split('\n').flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+([\d:.-]+)\s+(\S.*?)\s*$/.exec(line);
+    if (!m) return [];
+    const [, pid, parent, time = '', born = ''] = m;
+    return [
+      { born, cpu: seconds(time), parent: Number(parent), pid: Number(pid) },
+    ];
+  });
+}
+
+/** Every process on the computer. */
+function processes() {
+  const { stdout } = spawnSync(
+    'ps',
+    ['-axo', 'pid=,ppid=,time=,lstart='],
+    // The start time is compared as text, so each caller must get the same.
+    {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
+  return readProcesses(stdout ?? '');
+}
+
+/** The processor seconds of `pid` and everything it started. */
+export function cpuOf(pid: number, all: Process[]) {
+  const children = new Map<number, Process[]>();
+  for (const p of all) {
+    children.set(p.parent, [...(children.get(p.parent) ?? []), p]);
+  }
+  let sum = all.find((p) => p.pid === pid)?.cpu ?? 0;
+  const next = [pid];
+  const seen = new Set(next);
+  for (let at = next.pop(); at !== undefined; at = next.pop()) {
+    for (const child of children.get(at) ?? []) {
+      if (seen.has(child.pid)) continue;
+      seen.add(child.pid);
+      sum += child.cpu;
+      next.push(child.pid);
+    }
+  }
+  return sum;
+}
+
+export type Sample = { at: number; idle: number; total: number };
+
+function sample(): Sample {
+  let idle = 0;
+  let total = 0;
+  for (const { times } of cpus()) {
+    idle += times.idle;
+    total += times.user + times.nice + times.sys + times.idle + times.irq;
+  }
+  return { at: Date.now(), idle, total };
+}
+
+/** The free share of the processors lately, from `samples` in order, leaving
+ * out the time before the job that began at `lastBegan` had got going. */
+export function spareOf(samples: Sample[], lastBegan: number) {
+  const now = samples.at(-1);
+  if (!now) return undefined;
+  const from = Math.max(now.at - MEASURE_MS.most, lastBegan + SETTLE_MS);
+  const then = samples.find((s) => s.at >= from);
+  if (!then || now.at - then.at < MEASURE_MS.least) return undefined;
+  return (now.idle - then.idle) / Math.max(1, now.total - then.total);
+}
+
+function open(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  const db = new Database(join(dir, 'state.sqlite'), { create: true });
+  db.exec('PRAGMA busy_timeout = 15000');
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS waiting (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT, job TEXT,
+      person INTEGER, quick INTEGER, later INTEGER, since INTEGER,
+      seen INTEGER,
+      owner INTEGER, ownerBorn TEXT, asker INTEGER, askerBorn TEXT);
+    CREATE TABLE IF NOT EXISTS running (
+      id INTEGER PRIMARY KEY, project TEXT, job TEXT, since INTEGER,
+      began INTEGER, owner INTEGER, ownerBorn TEXT, cpu REAL,
+      activeAt INTEGER);
+    CREATE TABLE IF NOT EXISTS done (
+      project TEXT, job TEXT, since INTEGER, began INTEGER, ended INTEGER,
+      beside INTEGER, how TEXT);
+    CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value INTEGER);
+  `);
+  return db;
+}
+
+const limitsIn = (db: Database): Limits => ({
+  ...LIMITS,
+  ...Object.fromEntries(
+    db
+      .query<{ name: string; value: number }, []>('SELECT * FROM settings')
+      .all()
+      .map(({ name, value }) => [name, value]),
+  ),
+});
+
+const runningIn = (db: Database) =>
+  db.query<Running, []>('SELECT * FROM running ORDER BY began').all();
+const waitingIn = (db: Database) =>
+  db.query<Waiting, []>('SELECT * FROM waiting ORDER BY id').all();
+
+/** Takes `job` out of the running ones and notes how it went. */
+function finish(db: Database, job: Running, how: string, now: number) {
+  const beside = runningIn(db).length - 1;
+  db.query('DELETE FROM running WHERE id = ?').run(job.id);
+  db.query('INSERT INTO done VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    job.project,
+    job.job,
+    job.since,
+    job.began,
+    now,
+    beside,
+    how,
+  );
+}
+
+/** Clears what no longer runs or waits. */
+function tidy(db: Database, all: Process[], now: number) {
+  const isThere = (pid: number, born: string) =>
+    all.some((p) => p.pid === pid && p.born === born);
+  for (const job of runningIn(db)) {
+    const cpu = cpuOf(job.owner, all);
+    if (Math.abs(cpu - job.cpu) >= 1) {
+      job.activeAt = now;
+      db.query('UPDATE running SET cpu = ?, activeAt = ? WHERE id = ?').run(
+        cpu,
+        now,
+        job.id,
+      );
+    }
+    const how = lost(job, isThere(job.owner, job.ownerBorn), now);
+    if (how) finish(db, job, how, now);
+  }
+  for (const w of waitingIn(db)) {
+    if (isThere(w.owner, w.ownerBorn) && isThere(w.asker, w.askerBorn)) {
+      continue;
+    }
+    db.query('DELETE FROM waiting WHERE id = ?').run(w.id);
+  }
+}
+
+export type Ask = {
+  project: string;
+  job: string;
+  pid: number;
+  person?: boolean;
+  quick?: boolean;
+  later?: boolean;
+  since?: number;
+};
+
+/** Waits for a slot for the process `pid`. False if that process ended. */
+export async function hold(ask: Ask, dir = HOME) {
+  const db = open(dir);
+  const me = processes();
+  const bornOf = (pid: number) => me.find((p) => p.pid === pid)?.born;
+  const ownerBorn = bornOf(ask.pid);
+  if (!ownerBorn) return false;
+  const since = ask.since ?? Date.now();
+  const { id } = db
+    .query<{ id: number }, (string | number)[]>(
+      `INSERT INTO waiting (project, job, person, quick, later, since, seen, owner,
+        ownerBorn, asker, askerBorn)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    )
+    .get(
+      ask.project,
+      ask.job,
+      ask.person ? 1 : 0,
+      ask.quick ? 1 : 0,
+      ask.later ? 1 : 0,
+      since,
+      Date.now(),
+      ask.pid,
+      ownerBorn,
+      process.pid,
+      bornOf(process.pid) ?? '',
+    ) as { id: number };
+  const leave = () => db.query('DELETE FROM waiting WHERE id = ?').run(id);
+  process.on('exit', leave);
+  const samples: Sample[] = [];
+  const turn = db.transaction(() => {
+    const now = Date.now();
+    tidy(db, processes(), now);
+    db.query('UPDATE waiting SET seen = ? WHERE id = ?').run(now, id);
+    const waiting = waitingIn(db);
+    if (!waiting.some((w) => w.id === id)) return 'gone';
+    const running = runningIn(db);
+    // A process that has a slot already needs no second one.
+    const has = running.some(
+      (r) => r.owner === ask.pid && r.ownerBorn === ownerBorn,
+    );
+    const line = inLine(waiting, running, now);
+    const spare = spareOf(samples, Math.max(0, ...running.map((r) => r.began)));
+    if (
+      !has &&
+      (line[0]?.id !== id ||
+        !mayStart(running.length, limitsIn(db), spare, ask.person))
+    ) {
+      return { ahead: line.findIndex((w) => w.id === id), running };
+    }
+    leave();
+    if (!has) {
+      db.query('INSERT INTO running VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)').run(
+        id,
+        ask.project,
+        ask.job,
+        since,
+        now,
+        ask.pid,
+        ownerBorn,
+        now,
+      );
+    }
+    return 'yours';
+  });
+  let said = '';
+  for (;;) {
+    samples.push(sample());
+    if (samples.length > 60) samples.shift();
+    const now = turn.immediate();
+    if (now === 'yours' || now === 'gone') {
+      process.off('exit', leave);
+      db.close();
+      return now === 'yours';
+    }
+    const news = `waiting for the Mac: ${now.ahead} ahead, running ${now.running.map((r) => `${r.project} ${r.job}`).join(', ') || 'nothing'}`;
+    if (news !== said) console.error(news);
+    said = news;
+    await Bun.sleep(POLL_MS);
+  }
+}
+
+/** Gives back the slot of the process `pid`. */
+export function release(pid: number, dir = HOME) {
+  const db = open(dir);
+  db.transaction(() => {
+    for (const job of runningIn(db)) {
+      if (job.owner === pid) finish(db, job, 'done', Date.now());
+    }
+  }).immediate();
+  db.close();
+}
+
+/** Changes how many jobs run at once, for every project. */
+export function setLimits(change: Partial<Limits>, dir = HOME) {
+  const db = open(dir);
+  const next = { ...limitsIn(db), ...change };
+  const whole = [next.floor, next.max].every((n) => Number.isInteger(n));
+  if (!whole || next.floor < 1 || next.max < next.floor || next.max > 12) {
+    throw new Error('1 <= floor <= max <= 12, in whole numbers');
+  }
+  for (const [name, value] of Object.entries(next)) {
+    db.query('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(name, value);
+  }
+  db.close();
+}
+
+export function status(dir = HOME) {
+  const db = open(dir);
+  const now = Date.now();
+  const clear = db.transaction(() => tidy(db, processes(), now));
+  clear.immediate();
+  const running = runningIn(db);
+  const min = (ms: number) => Math.round(ms / 6_000) / 10;
+  const out = {
+    limits: limitsIn(db),
+    recent: db
+      .query<Running & { ended: number; beside: number; how: string }, []>(
+        'SELECT * FROM done ORDER BY ended DESC LIMIT 20',
+      )
+      .all()
+      .map((d) => ({
+        beside: d.beside,
+        how: d.how,
+        job: d.job,
+        project: d.project,
+        ranMinutes: min(d.ended - d.began),
+        waitedMinutes: min(d.began - d.since),
+      })),
+    running: running.map((r) => ({
+      forMinutes: min(now - r.began),
+      job: r.job,
+      pid: r.owner,
+      project: r.project,
+    })),
+    version: VERSION,
+    waiting: inLine(waitingIn(db), running, now).map((w) => ({
+      forMinutes: min(now - w.since),
+      job: w.job,
+      pid: w.owner,
+      project: w.project,
+    })),
+  };
+  db.close();
+  return out;
+}
+
+/** The program's path once installed. */
+export const program = (dir = HOME) => join(dir, 'mac-slots');
+
+/** Puts this file in `dir`, unless the copy there is as new. Whole files are
+ * renamed into place, so a job starting meanwhile reads one or the other. */
+export function install(dir = HOME) {
+  const copy = join(dir, 'mac-slots.ts');
+  const there = existsSync(copy)
+    ? Number(
+        /export const VERSION = (\d+)/.exec(readFileSync(copy, 'utf8'))?.[1],
+      )
+    : 0;
+  if (there >= VERSION && existsSync(program(dir))) return false;
+  mkdirSync(dir, { recursive: true });
+  const next = (path: string) => `${path}.${process.pid}.new`;
+  copyFileSync(import.meta.path, next(copy));
+  renameSync(next(copy), copy);
+  writeFileSync(
+    next(program(dir)),
+    `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/mac-slots.ts" "$@"\n`,
+  );
+  chmodSync(next(program(dir)), 0o755);
+  renameSync(next(program(dir)), program(dir));
+  return true;
+}
+
+function usage(problem: string): never {
+  console.error(`mac-slots: ${problem}. See the top of ${import.meta.path}`);
+  process.exit(2);
+}
+
+/** Has the installed copy wait for a slot for this process, which keeps it
+ * until it ends or calls what this returns. If the program itself fails, the
+ * job goes on without a slot: the line must never stop all work. */
+export async function takeSlot(ask: Omit<Ask, 'pid'>, dir = HOME) {
+  install(dir);
+  const pid = ['--pid', String(process.pid)];
+  const words = [
+    ...['hold', '--project', ask.project, '--job', ask.job, ...pid],
+    ...(ask.person ? ['--person'] : []),
+    ...(ask.quick ? ['--quick'] : []),
+    ...(ask.later ? ['--later'] : []),
+    ...(ask.since ? ['--since', String(ask.since)] : []),
+  ];
+  const code = await new Promise((done) => {
+    const child = spawn(program(dir), words, { stdio: 'inherit' });
+    child.on('error', done);
+    child.on('exit', done);
+  });
+  if (code !== 0) {
+    console.error(`mac-slots failed (${code}): going on without a slot`);
+  }
+  const giveBack = () => {
+    process.off('exit', giveBack);
+    spawnSync(program(dir), ['release', ...pid], { stdio: 'inherit' });
+  };
+  process.on('exit', giveBack);
+  return giveBack;
+}
+
+/** Splits the words after a command into its options and what follows `--`. */
+export function readArgs(words: string[]) {
+  const end = words.indexOf('--');
+  const own = end < 0 ? words : words.slice(0, end);
+  const options: Record<string, string> = {};
+  for (let i = 0; i < own.length; i++) {
+    const name = own[i] as string;
+    if (['--person', '--quick', '--later'].includes(name))
+      options[name.slice(2)] = 'yes';
+    else if (/^--(project|job|pid|since|floor|max)$/.test(name) && own[i + 1])
+      options[name.slice(2)] = own[++i] as string;
+    else throw new Error(`don't know "${name}"`);
+  }
+  return { command: end < 0 ? [] : words.slice(end + 1), options };
+}
+
+async function main([what = '', ...words]: string[]) {
+  const { command, options } = readArgs(words);
+  const ask = (pid: number): Ask => {
+    const { project, job } = options;
+    if (!project || !job) usage(`${what} needs --project and --job`);
+    if (!Number.isInteger(pid)) usage('--pid must be a process');
+    return {
+      job,
+      later: Boolean(options.later),
+      person: Boolean(options.person),
+      pid,
+      project,
+      quick: Boolean(options.quick),
+      ...(options.since ? { since: Number(options.since) } : {}),
+    };
+  };
+  for (const [signal, code] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+    ['SIGHUP', 129],
+  ] as const) {
+    process.on(signal, () => process.exit(code));
+  }
+  if (what === 'hold') {
+    process.exit((await hold(ask(Number(options.pid)))) ? 0 : 1);
+  } else if (what === 'release') {
+    release(Number(options.pid));
+  } else if (what === 'status') {
+    console.log(JSON.stringify(status(), null, 2));
+  } else if (what === 'set') {
+    const { floor, max } = options;
+    setLimits({
+      ...(floor ? { floor: Number(floor) } : {}),
+      ...(max ? { max: Number(max) } : {}),
+    });
+    console.log(JSON.stringify(status().limits));
+  } else if (what === 'install') {
+    console.log(install() ? `installed ${program()}` : 'already installed');
+  } else if (what === 'run') {
+    if (!command[0]) usage('run needs a command after --');
+    if (!(await hold(ask(process.pid)))) process.exit(1);
+    const child = spawn(command[0], command.slice(1), { stdio: 'inherit' });
+    // The command ends first and then its slot is given back.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+      process.removeAllListeners(signal);
+      process.on(signal, () => child.kill(signal));
+    }
+    const code = await new Promise<number>((done) => {
+      child.on('error', (e) => {
+        console.error(e.message);
+        done(127);
+      });
+      child.on('exit', (status) => done(status ?? 1));
+    });
+    release(process.pid);
+    process.exit(code);
+  } else usage(`no command "${what}"`);
+}
+
+if (import.meta.main) {
+  await main(process.argv.slice(2)).catch((e: Error) => usage(e.message));
+}
