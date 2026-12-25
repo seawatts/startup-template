@@ -11,6 +11,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+{{#RELEASE_RUNNER}}
+    inputs:
+      machine:
+        # Empty follows the {{ENV}}_RUNS_ON repository variable (the Mac's
+        # runners when set); `github` forces GitHub's runners.
+        description: Leave empty, or "github" to skip the Mac's runners
+        required: false
+        type: string
+{{/RELEASE_RUNNER}}
 permissions:
   contents: read
 concurrency:

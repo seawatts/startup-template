@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# {{APP}}'s self-hosted GitHub runners on {{OWNER}}'s Mac (docs/agents/production.md).
+#
+#   bash scripts/release-runner/mac.sh install    # VM, image, two runners
+#   bash scripts/release-runner/mac.sh status
+#   bash scripts/release-runner/mac.sh check      # tools jobs expect
+#   bash scripts/release-runner/mac.sh uninstall  # unregister, delete the VM
+#
+# Run it from Terminal on the Mac, in a checkout of {{REPO}}, signed in
+# to `gh` as a repository admin. The runners live in a Lima VM that shares
+# nothing with the Mac (scripts/release-runner/lima.yaml) and run as amd64
+# containers through Rosetta, so jobs see the same x86-64 Linux as GitHub's
+# runner. Registration tokens go straight from `gh` into the VM and are never
+# printed. Nothing here stores a production key: release jobs read theirs from
+# the repository's secrets per job, as on GitHub's runners.
+set -euo pipefail
+
+repo={{REPO}}
+vm={{SLUG}}-release
+label={{SLUG}}-release
+image={{SLUG}}-runner
+runners=2
+here=$(cd "$(dirname "$0")" && pwd)
+agent="$HOME/Library/LaunchAgents/ai.{{SLUG}}.release-runner.plist"
+name=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
+
+in_vm() { limactl shell --workdir / "$vm" -- "$@"; }
+
+need() {
+  command -v "$1" >/dev/null 2>&1 || { echo "Missing $1. $2" >&2; exit 1; }
+}
+
+install() {
+  [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || {
+    echo "Run this on an Apple silicon Mac." >&2; exit 1; }
+  need gh "Install it with: brew install gh"
+  gh auth status >/dev/null 2>&1 || { echo "Sign in first: gh auth login" >&2; exit 1; }
+  if ! command -v limactl >/dev/null 2>&1; then
+    need brew "Install Homebrew, or Lima (https://lima-vm.io) by hand."
+    brew install lima
+  fi
+  # Rosetta runs the amd64 runner containers inside the VM.
+  /usr/bin/pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
+
+  # Leave the Mac 6 GB and 2 cores; the release build peaks near 10 GB.
+  total_gb=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+  memory=$(( total_gb - 6 )); [ "$memory" -gt 24 ] && memory=24
+  cpus=$(( $(sysctl -n hw.ncpu) - 2 )); [ "$cpus" -lt 4 ] && cpus=4
+  if [ "$memory" -lt 12 ]; then
+    echo "This Mac has ${total_gb} GB; the runners need at least 18 GB to build {{APP}}." >&2
+    exit 1
+  fi
+
+  if ! limactl list --format '{{.Name}}' 2>/dev/null | grep -qx "$vm"; then
+    config=$(mktemp -t {{SLUG}}-release).yaml
+    sed -e "s/^cpus: .*/cpus: $cpus/" -e "s/^memory: .*/memory: ${memory}GiB/" \
+      "$here/lima.yaml" > "$config"
+    limactl create --tty=false --name "$vm" "$config"
+    rm -f "$config"
+  fi
+  limactl start --tty=false "$vm" >/dev/null 2>&1 || limactl start --tty=false "$vm"
+  echo "VM $vm: $cpus cores, ${memory} GB."
+
+  # Start the VM at login; the runner containers restart with Docker.
+  mkdir -p "$(dirname "$agent")"
+  cat > "$agent" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.{{SLUG}}.release-runner</string>
+  <key>ProgramArguments</key>
+  <array><string>$(command -v limactl)</string><string>start</string><string>--tty=false</string><string>$vm</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/{{SLUG}}-release-runner.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/{{SLUG}}-release-runner.log</string>
+</dict>
+</plist>
+PLIST
+  launchctl bootout "gui/$(id -u)" "$agent" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$agent" 2>/dev/null || true
+
+  # The runner image, built inside the VM for amd64.
+  in_vm rm -rf /tmp/{{SLUG}}-runner
+  in_vm mkdir -p /tmp/{{SLUG}}-runner
+  limactl copy "$here/Dockerfile" "$here/entrypoint.sh" "$vm:/tmp/{{SLUG}}-runner/"
+  in_vm sudo docker build --quiet --pull --platform linux/amd64 -t "$image" /tmp/{{SLUG}}-runner >/dev/null
+  socket_gid=$(in_vm stat -c %g /var/run/docker.sock)
+
+  for i in $(seq 1 "$runners"); do
+    container="{{SLUG}}-runner-$i"
+    in_vm sudo docker rm -f "$container" >/dev/null 2>&1 || true
+    for volume in state work tools; do
+      in_vm sudo docker volume create "$container-$volume" >/dev/null
+    done
+    # The runner user (uid 1001) owns its volumes.
+    in_vm sudo docker run --rm --platform linux/amd64 --user root \
+      -v "$container-state:/state" -v "$container-work:/work" \
+      -v "$container-tools:/opt/hostedtoolcache" --entrypoint chown \
+      "$image" -R 1001:1001 /state /work /opt/hostedtoolcache
+    registered=$(in_vm sudo docker run --rm --platform linux/amd64 -v "$container-state:/state" \
+      --entrypoint sh "$image" -c 'test -f /state/.runner && echo yes || echo no')
+    if [ "$registered" = no ]; then
+      gh api -X POST "repos/$repo/actions/runners/registration-token" --jq .token |
+        in_vm sudo docker run --rm -i --platform linux/amd64 -v "$container-state:/state" \
+          --entrypoint sh "$image" -c 'umask 077 && cat > /state/token'
+    fi
+    in_vm sudo docker run -d --name "$container" --restart unless-stopped \
+      --platform linux/amd64 --network host --group-add "$socket_gid" \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      -v "$container-state:/state" -v "$container-work:/home/runner/_work" \
+      -v "$container-tools:/opt/hostedtoolcache" \
+      -e {{ENV}}_RUNNER_REPO="$repo" -e {{ENV}}_RUNNER_LABEL="$label" \
+      -e {{ENV}}_RUNNER_NAME="$name-$label-$i" \
+      "$image" >/dev/null
+  done
+  sleep 20
+  check
+  status
+  cat <<NEXT
+
+Runners are up. Nothing moves to them until the repository variable is set:
+  gh variable set {{ENV}}_RUNS_ON --repo $repo --body $label
+To move back to GitHub's runners:
+  gh variable delete {{ENV}}_RUNS_ON --repo $repo
+NEXT
+}
+
+# What release jobs expect of GitHub's runner and the image must match: each
+# of these failed a real run on a Mac runner once.
+check() {
+  local failed=0
+  for i in $(seq 1 "$runners"); do
+    in_vm sudo docker exec "{{SLUG}}-runner-$i" bash -c '
+      set -e
+      for tool in gh git jq node npm zstd unzip useradd pkill sudo; do
+        command -v "$tool" >/dev/null || { echo "missing $tool"; exit 1; }
+      done
+      # A job that builds as its own user: sudo with an empty environment.
+      env -i /usr/bin/sudo -n -u nobody -- env -i true || { echo "sudo cannot find env"; exit 1; }
+      case "$RUNNER_TOOL_CACHE" in /home/*|"") echo "tool cache inside home"; exit 1;; esac
+      test -w "$RUNNER_TOOL_CACHE" || { echo "tool cache not writable"; exit 1; }
+      docker info >/dev/null 2>&1 || { echo "no Docker for service containers"; exit 1; }
+    ' && echo "{{SLUG}}-runner-$i: tools ok" || { echo "{{SLUG}}-runner-$i: check failed" >&2; failed=1; }
+  done
+  return "$failed"
+}
+
+status() {
+  limactl list "$vm" 2>/dev/null || echo "No VM $vm."
+  in_vm sudo docker ps --filter name={{SLUG}}-runner --format '{{.Names}}: {{.Status}}' 2>/dev/null || true
+  gh api "repos/$repo/actions/runners" \
+    --jq '.runners[] | select(.labels | any(.name == "'"$label"'")) | "\(.name): \(.status)\(if .busy then ", busy" else "" end)"'
+  echo "{{ENV}}_RUNS_ON=$(gh variable get {{ENV}}_RUNS_ON --repo "$repo" 2>/dev/null || echo '(unset: GitHub runners)')"
+}
+
+uninstall() {
+  if gh variable get {{ENV}}_RUNS_ON --repo "$repo" >/dev/null 2>&1; then
+    echo "{{ENV}}_RUNS_ON is still set; delete it first so releases go back to GitHub's runners:" >&2
+    echo "  gh variable delete {{ENV}}_RUNS_ON --repo $repo" >&2
+    exit 1
+  fi
+  for id in $(gh api "repos/$repo/actions/runners" \
+    --jq '.runners[] | select(.labels | any(.name == "'"$label"'")) | .id'); do
+    gh api -X DELETE "repos/$repo/actions/runners/$id"
+  done
+  launchctl bootout "gui/$(id -u)" "$agent" 2>/dev/null || true
+  rm -f "$agent"
+  limactl stop "$vm" 2>/dev/null || true
+  limactl delete "$vm" 2>/dev/null || true
+  echo "Removed the runners and the VM."
+}
+
+case "${1:-}" in
+  install) install ;;
+  check) check ;;
+  status) status ;;
+  uninstall) uninstall ;;
+  *) echo "Usage: $0 install | check | status | uninstall" >&2; exit 64 ;;
+esac

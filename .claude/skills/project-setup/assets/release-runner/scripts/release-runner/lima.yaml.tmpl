@@ -1,0 +1,46 @@
+# The Linux VM on {{OWNER}}'s Mac that hosts {{APP}}'s self-hosted GitHub runners
+# (docs/agents/production.md). scripts/release-runner/mac.sh creates it and
+# fills in cpus and memory for the Mac it runs on.
+#
+# It shares nothing with the Mac: no folders are mounted, no SSH agent is
+# forwarded and no guest port reaches the Mac's localhost, so a job (any
+# commit on main) can read and break only this VM, never {{OWNER}}'s files,
+# keychain, browser sessions or local databases.
+vmType: vz
+arch: aarch64
+images:
+  - location: https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img
+    arch: aarch64
+cpus: 6
+memory: 16GiB
+disk: 120GiB
+mounts: []
+ssh:
+  forwardAgent: false
+  loadDotSSHPubKeys: false
+# Production runs on x86-64 Linux, so the runner runs as an amd64 container
+# through Rosetta and builds the same binaries GitHub's runner does.
+vmOpts:
+  vz:
+    rosetta:
+      enabled: true
+      binfmt: true
+containerd:
+  system: false
+  user: false
+# No guest port reaches the Mac (a job's PostgreSQL could take the same port
+# as the Mac's own local database).
+portForwards:
+  - guestIP: 0.0.0.0
+    guestIPMustBeZero: false
+    proto: any
+    ignore: true
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      command -v docker >/dev/null 2>&1 && exit 0
+      export DEBIAN_FRONTEND=noninteractive
+      curl -fsSL https://get.docker.com | sh
+      systemctl enable --now docker

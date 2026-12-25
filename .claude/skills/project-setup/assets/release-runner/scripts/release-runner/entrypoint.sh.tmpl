@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Starts one self-hosted runner for {{REPO}}. The first start
+# registers it with the one-time token in /state/token (written by mac.sh and
+# deleted here); later starts reuse the registration kept in /state.
+set -euo pipefail
+cd /home/runner
+state=/state
+files=(.runner .credentials .credentials_rsaparams)
+if [ -f "$state/.runner" ]; then
+  for file in "${files[@]}"; do cp "$state/$file" "./$file"; done
+else
+  if [ ! -s "$state/token" ]; then
+    echo "No registration in $state and no token: run scripts/release-runner/mac.sh install again." >&2
+    exit 1
+  fi
+  token=$(cat "$state/token")
+  rm -f "$state/token"
+  ./config.sh --unattended --replace \
+    --url "https://github.com/${{{ENV}}_RUNNER_REPO:?}" \
+    --name "${{{ENV}}_RUNNER_NAME:?}" \
+    --labels "${{{ENV}}_RUNNER_LABEL:?}" \
+    --work _work \
+    --token "$token"
+  for file in "${files[@]}"; do cp "./$file" "$state/$file"; done
+fi
+exec ./run.sh

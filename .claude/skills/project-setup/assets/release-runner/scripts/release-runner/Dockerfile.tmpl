@@ -1,0 +1,40 @@
+# GitHub's runner image as an amd64 container in the Mac's VM
+# (scripts/release-runner/mac.sh). The entrypoint registers the runner once,
+# keeps its registration in /state, and runs one job at a time.
+FROM ghcr.io/actions/actions-runner:latest
+USER root
+# What GitHub's ubuntu-latest has and the jobs use: gh (the release plan and
+# the report job), git, jq, unzip and zstd (actions/cache), plus useradd and
+# sudo for a job that builds as its own unprivileged user.
+RUN apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    curl git jq unzip xz-utils zstd ca-certificates passwd procps gnupg \
+  && install -d -m 0755 /etc/apt/keyrings \
+  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+    -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+  && chmod a+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+  && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+    > /etc/apt/sources.list.d/github-cli.list \
+  && apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gh \
+  && rm -rf /var/lib/apt/lists/*
+# ubuntu-latest has Node on the PATH before setup-node runs, and some steps
+# use it first. Keep it at the version the workflows pin.
+ARG NODE_VERSION=24.21.0
+RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+  | tar -xJ -C /usr/local --strip-components=1 --exclude='*.md' --exclude=LICENSE
+# A job that runs `sudo -u <user> -- env -i ...` starts with an empty
+# environment, so sudo needs Ubuntu's usual secure_path, which this image's
+# sudoers leaves out. Its /etc/sudoers has no @includedir, so the line goes in
+# that file itself; /etc/sudoers.d is never read.
+RUN echo 'Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' \
+    >> /etc/sudoers
+# Tools that setup-node and setup-bun install live outside the runner's home,
+# as on GitHub's runner (/opt/hostedtoolcache): the release build's own user
+# runs that Node but cannot read the runner's home.
+ENV RUNNER_TOOL_CACHE=/opt/hostedtoolcache AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache
+RUN install -d -o runner -g runner -m 0755 /opt/hostedtoolcache
+COPY entrypoint.sh /usr/local/bin/{{SLUG}}-runner
+RUN chmod 0755 /usr/local/bin/{{SLUG}}-runner
+USER runner
+ENTRYPOINT ["/usr/local/bin/{{SLUG}}-runner"]
