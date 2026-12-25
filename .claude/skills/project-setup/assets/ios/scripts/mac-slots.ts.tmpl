@@ -12,6 +12,8 @@
 //   "$S" hold --project {{SLUG}} --job "ios:test" --pid $$
 //                      waits for a slot, then returns; the process `--pid`
 //                      has it until it ends or calls `release --pid $$`
+//   "$S" turn --project {{SLUG}} --job "ios:nightly" --later --pid $$
+//                      waits until a slot would be free, and takes none
 //   "$S" status        who runs, who waits and the last jobs, as JSON
 //   "$S" set --floor 2 --max 6
 //   bun scripts/mac-slots.ts install     this copy, unless a newer one is there
@@ -33,7 +35,12 @@
 // count as old only after LATER_AFTER_MS; among equals the project with
 // the fewest jobs running, then the longest wait.
 //
-// Nothing can keep the line shut. A slot belongs to a process: when that is
+// A job that needs something else too, such as a simulator, takes that first
+// and its slot second, so that no slot waits for anything. One that can wait
+// long asks for its `turn` before both, so that it holds nothing meanwhile.
+//
+// Nothing can keep the line shut. No job waits here longer than PATIENCE_MS;
+// then it starts, and counts as running. A slot belongs to a process: when that is
 // gone, or has done no work for HUNG_AFTER_MS, or has run for LONGEST_MS, the
 // next job may start. This program ends no job. A waiting job that has
 // stopped asking is passed over. The state is an SQLite file, whose locks
@@ -54,7 +61,7 @@ import { join } from 'node:path';
 
 /** Raised with every change to this file, so that an older checkout never
  * installs itself over a newer copy. */
-export const VERSION = 2;
+export const VERSION = 3;
 
 /** Where the installed copy and its state live, for every project. */
 export const HOME =
@@ -79,6 +86,10 @@ export const LATER_AFTER_MS = 60 * 60_000;
 /** A running job whose processes used no processor time for this long. */
 export const HUNG_AFTER_MS = 20 * 60_000;
 export const LONGEST_MS = 6 * 60 * 60_000;
+/** The longest any job waits here, and one that a person waits on. */
+export const PATIENCE_MS = { all: 90 * 60_000, person: 5 * 60_000 };
+/** How long past that a caller gives a program that does not answer. */
+const GRACE_MS = 60_000;
 /** A waiting job that has not asked for this long is passed over. */
 export const SILENT_MS = 30_000;
 const POLL_MS = 2_000;
@@ -190,6 +201,17 @@ export function readProcesses(listing: string): Process[] {
   });
 }
 
+/** All the environment this program needs. A job's own may hold keys. */
+const bareEnv = (dir?: string): NodeJS.ProcessEnv => {
+  const { HOME: home, NODE_ENV, PATH } = process.env;
+  return {
+    NODE_ENV,
+    ...(home ? { HOME: home } : {}),
+    ...(PATH ? { PATH } : {}),
+    ...(dir ? { MAC_SLOTS_DIR: dir } : {}),
+  };
+};
+
 /** Every process on the computer. */
 function processes() {
   const { stdout } = spawnSync(
@@ -198,7 +220,7 @@ function processes() {
     // The start time is compared as text, so each caller must get the same.
     {
       encoding: 'utf8',
-      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+      env: { ...bareEnv(), LC_ALL: 'C', TZ: 'UTC' },
       maxBuffer: 64 * 1024 * 1024,
     },
   );
@@ -303,6 +325,8 @@ function finish(db: Database, job: Running, how: string, now: number) {
 
 /** Clears what no longer runs or waits. */
 function tidy(db: Database, all: Process[], now: number) {
+  // No list at all means that `ps` failed, not that every job is gone.
+  if (all.length === 0) return;
   const isThere = (pid: number, born: string) =>
     all.some((p) => p.pid === pid && p.born === born);
   for (const job of runningIn(db)) {
@@ -334,11 +358,18 @@ export type Ask = {
   quick?: boolean;
   later?: boolean;
   since?: number;
+  /** The longest to wait, in ms, if not PATIENCE_MS. */
+  patience?: number;
 };
 
-/** Waits for a slot for the process `pid`. False if that process ended. */
-export async function hold(ask: Ask, dir = HOME) {
+const patienceOf = (ask: Omit<Ask, 'pid'>) =>
+  ask.patience ?? (ask.person ? PATIENCE_MS.person : PATIENCE_MS.all);
+
+/** Waits for a slot for the process `pid`, and takes it unless `only` its
+ * `turn` was asked for. False if that process ended. */
+export async function hold(ask: Ask, dir = HOME, only?: 'turn') {
   const db = open(dir);
+  const asked = Date.now();
   const me = processes();
   const bornOf = (pid: number) => me.find((p) => p.pid === pid)?.born;
   const ownerBorn = bornOf(ask.pid);
@@ -381,13 +412,14 @@ export async function hold(ask: Ask, dir = HOME) {
     const spare = spareOf(samples, Math.max(0, ...running.map((r) => r.began)));
     if (
       !has &&
+      now - asked < patienceOf(ask) &&
       (line[0]?.id !== id ||
         !mayStart(running.length, limitsIn(db), spare, ask.person))
     ) {
       return { ahead: line.findIndex((w) => w.id === id), running };
     }
     leave();
-    if (!has) {
+    if (!has && !only) {
       db.query('INSERT INTO running VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)').run(
         id,
         ask.project,
@@ -502,7 +534,12 @@ export function install(dir = HOME) {
   renameSync(next(copy), copy);
   writeFileSync(
     next(program(dir)),
-    `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/mac-slots.ts" "$@"\n`,
+    // The Bun that installed it may be gone by the time a job asks.
+    `#!/bin/sh
+bun="${process.execPath}"
+[ -x "$bun" ] || bun="$(command -v bun || echo "$HOME/.bun/bin/bun")"
+exec "$bun" "$(dirname "$0")/mac-slots.ts" "$@"
+`,
   );
   chmodSync(next(program(dir)), 0o755);
   renameSync(next(program(dir)), program(dir));
@@ -514,34 +551,72 @@ function usage(problem: string): never {
   process.exit(2);
 }
 
-/** Has the installed copy wait for a slot for this process, which keeps it
- * until it ends or calls what this returns. If the program itself fails, the
- * job goes on without a slot: the line must never stop all work. */
-export async function takeSlot(ask: Omit<Ask, 'pid'>, dir = HOME) {
-  install(dir);
-  const pid = ['--pid', String(process.pid)];
+/** Runs the installed copy for this process, with this process's own Bun, and
+ * resolves to whether it did as asked. Never throws and never waits for good:
+ * the line must not stop all work. */
+async function askFor(
+  what: 'hold' | 'turn',
+  ask: Omit<Ask, 'pid'>,
+  dir: string,
+) {
+  const patience = patienceOf(ask);
   const words = [
-    ...['hold', '--project', ask.project, '--job', ask.job, ...pid],
+    ...[what, '--project', ask.project, '--job', ask.job],
+    ...['--pid', String(process.pid), '--patience', String(patience)],
     ...(ask.person ? ['--person'] : []),
     ...(ask.quick ? ['--quick'] : []),
     ...(ask.later ? ['--later'] : []),
     ...(ask.since ? ['--since', String(ask.since)] : []),
   ];
-  const code = await new Promise((done) => {
-    const child = spawn(program(dir), words, { stdio: 'inherit' });
-    child.on('error', done);
-    child.on('exit', done);
-  });
-  if (code !== 0) {
-    console.error(`mac-slots failed (${code}): going on without a slot`);
+  let failed: unknown;
+  try {
+    install(dir);
+    failed = await new Promise((done) => {
+      const child = spawn(
+        process.execPath,
+        [join(dir, 'mac-slots.ts'), ...words],
+        { env: bareEnv(dir), stdio: 'inherit' },
+      );
+      const stuck = setTimeout(() => {
+        child.kill('SIGKILL');
+        done('no answer');
+      }, patience + GRACE_MS);
+      const end = (how: unknown) => {
+        clearTimeout(stuck);
+        done(how);
+      };
+      child.on('error', end);
+      child.on('exit', (code) => end(code ?? 'stopped'));
+    });
+  } catch (error) {
+    failed = error;
   }
+  if (failed === 0) return true;
+  console.error(`mac-slots failed (${failed}): going on without it`);
+  return false;
+}
+
+/** Waits for a slot for this process, which keeps it until it ends or calls
+ * what this returns. If the program itself fails, the job goes on without. */
+export async function takeSlot(ask: Omit<Ask, 'pid'>, dir = HOME) {
+  await askFor('hold', ask, dir);
+  // Also after a failure: the slot may have come just as the wait ended.
   const giveBack = () => {
     process.off('exit', giveBack);
-    spawnSync(program(dir), ['release', ...pid], { stdio: 'inherit' });
+    spawnSync(
+      process.execPath,
+      [join(dir, 'mac-slots.ts'), 'release', '--pid', String(process.pid)],
+      { env: bareEnv(dir), stdio: 'ignore', timeout: 10_000 },
+    );
   };
   process.on('exit', giveBack);
   return giveBack;
 }
+
+/** Waits until this process would get a slot, without taking it: for a job
+ * that can wait long, before it takes anything others need. */
+export const waitTurn = (ask: Omit<Ask, 'pid'>, dir = HOME) =>
+  askFor('turn', ask, dir);
 
 /** Splits the words after a command into its options and what follows `--`. */
 export function readArgs(words: string[]) {
@@ -552,7 +627,10 @@ export function readArgs(words: string[]) {
     const name = own[i] as string;
     if (['--person', '--quick', '--later'].includes(name))
       options[name.slice(2)] = 'yes';
-    else if (/^--(project|job|pid|since|floor|max)$/.test(name) && own[i + 1])
+    else if (
+      /^--(project|job|pid|since|patience|floor|max)$/.test(name) &&
+      own[i + 1]
+    )
       options[name.slice(2)] = own[++i] as string;
     else throw new Error(`don't know "${name}"`);
   }
@@ -573,6 +651,7 @@ async function main([what = '', ...words]: string[]) {
       project,
       quick: Boolean(options.quick),
       ...(options.since ? { since: Number(options.since) } : {}),
+      ...(options.patience ? { patience: Number(options.patience) } : {}),
     };
   };
   for (const [signal, code] of [
@@ -582,8 +661,9 @@ async function main([what = '', ...words]: string[]) {
   ] as const) {
     process.on(signal, () => process.exit(code));
   }
-  if (what === 'hold') {
-    process.exit((await hold(ask(Number(options.pid)))) ? 0 : 1);
+  if (what === 'hold' || what === 'turn') {
+    const only = what === 'turn' ? what : undefined;
+    process.exit((await hold(ask(Number(options.pid)), HOME, only)) ? 0 : 1);
   } else if (what === 'release') {
     release(Number(options.pid));
   } else if (what === 'status') {
@@ -599,7 +679,12 @@ async function main([what = '', ...words]: string[]) {
     console.log(install() ? `installed ${program()}` : 'already installed');
   } else if (what === 'run') {
     if (!command[0]) usage('run needs a command after --');
-    if (!(await hold(ask(process.pid)))) process.exit(1);
+    const mine = ask(process.pid);
+    const got = await hold(mine).catch((e: Error) => {
+      console.error(e.message);
+      return false;
+    });
+    if (!got) console.error('mac-slots failed: going on without a slot');
     const child = spawn(command[0], command.slice(1), { stdio: 'inherit' });
     // The command ends first and then its slot is given back.
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
@@ -613,7 +698,7 @@ async function main([what = '', ...words]: string[]) {
       });
       child.on('exit', (status) => done(status ?? 1));
     });
-    release(process.pid);
+    if (got) release(process.pid);
     process.exit(code);
   } else usage(`no command "${what}"`);
 }
