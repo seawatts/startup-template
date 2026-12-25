@@ -16,4 +16,4 @@ Premerge skips a check whose files haven't changed since it passed. This run pro
    - The audit names a file a check's `reads` rule leaves out: add it in `scripts/checks/list.ts`.
    - Any other step: run only that one once more. If it passes, note the flake in project memory for [upkeep](../upkeep/SKILL.md).
    - Otherwise find the commit that broke it since the last green one, and file a `priority:p1` bug with the check, the commit and the likely file. Never skip a test to get green.
-4. Save the date and commit of the last green run in project memory. Report one line on a pass; on a failure, the checks, the issue and the thread asked for.
+4. Save the date and commit of the last green run in project memory. End with one short message ([How a run ends](../../../docs/agents/routines.md#how-a-run-ends)): one line on a pass; on a failure, the checks, the issue, the thread asked for and what needs {{OWNER}}.

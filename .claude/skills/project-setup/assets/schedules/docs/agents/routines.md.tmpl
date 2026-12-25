@@ -16,7 +16,20 @@
 Rules every run follows:
 
 - Read project memory first and write what the next run needs to know last.
-- Stay quiet when there is nothing to say. A reply leads with the result.
+- End with a summary for the project chat, on a quiet run too ([below](#how-a-run-ends)).
 - One pull request at a time, each merged and released before the next.
-- Stop on a p0 or a red `main`, and say so in one line.
+- Stop on a p0 or a red `main`, and say so in the summary.
 - {{OWNER}}'s typed go is needed for the holds in [merge-pull-request](../../.claude/skills/merge-pull-request/SKILL.md#never), whatever a schedule's prompt says.
+
+## How a run ends
+
+{{OWNER}} reads the project chat, not each run's thread. So every run ends with one last message in its own thread, and the project's coordinator posts it in the project chat:
+
+1. What the run found or changed, result first, in one to three plain sentences.
+2. Each thing {{OWNER}} has to decide or do, one line each, with its link and what you recommend. If there is nothing, write "Nothing needs you."
+
+- It stands alone: someone who never opens the thread understands it. Longer detail goes in an earlier message or a file.
+- Every run sends it, a quiet one too: "All checks passed on main. Nothing needs you." Silence would look the same as a run that never started.
+- A run that stops early or can't finish says so there, and why.
+- A run with several parts, such as daily triage and its burn-down, sends one at the very end that covers them all.
+- Link each issue and pull request by what it is, never a bare number. No customer data.
