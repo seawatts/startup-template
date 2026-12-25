@@ -21,6 +21,20 @@ export type AppOptions = {
 
 const notFound = () => new Response('Not found', { status: 404 });
 
+/** MCP sign-in for AI apps (packages/api src/http/oauth.ts). */
+async function oauth(request: Request, pathname: string, later: Later) {
+  const http = await import('@seawatts/api/http/oauth');
+  const { oauthPaths: paths } = http;
+  if (pathname.startsWith(paths.protectedResource))
+    return http.handleProtectedResource(request);
+  if (pathname === paths.authorizationServer)
+    return http.handleAuthorizationServer(request);
+  if (pathname === paths.register) return http.handleRegister(request);
+  if (pathname === paths.token) return http.handleToken(request, { later });
+  if (pathname === paths.revoke) return http.handleRevoke(request, { later });
+  return null;
+}
+
 /**
  * The API as one function from request to answer: the same handlers the
  * web app's route files call (packages/api src/http), so the two hosts
@@ -47,6 +61,13 @@ export function createApp({ later, productName, workflow }: AppOptions) {
     if (pathname === '/api/mcp') {
       const { handleMcp } = await import('@seawatts/api/http/mcp-endpoint');
       return handleMcp(request, { later, productName });
+    }
+    if (
+      pathname.startsWith('/api/oauth/') ||
+      pathname.startsWith('/.well-known/oauth-')
+    ) {
+      const answer = await oauth(request, pathname, later);
+      if (answer) return answer;
     }
     if (pathname.startsWith('/api/auth/')) {
       const { auth } = await import('@seawatts/auth/server');

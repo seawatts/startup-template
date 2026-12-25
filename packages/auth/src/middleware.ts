@@ -87,7 +87,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     // Redirect unauthenticated users from protected routes
     if (isProtectedRoute && !isAuthenticated) {
       const signInUrl = new URL(opts.signInUrl ?? '/sign-in', request.url);
-      signInUrl.searchParams.set('callbackUrl', pathname);
+      // The whole address, so a page that needs its query (an AI app's
+      // consent request) gets it back after signing in.
+      signInUrl.searchParams.set(
+        'callbackUrl',
+        `${pathname}${request.nextUrl.search}`,
+      );
       return NextResponse.redirect(signInUrl);
     }
 

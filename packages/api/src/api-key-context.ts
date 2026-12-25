@@ -5,6 +5,10 @@ import { tenantOf } from '@seawatts/db/tenant-lookup';
 import { inTenant } from '@seawatts/db/transaction';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { Context } from './context';
+import {
+  accessTokenPrefix,
+  principalOfAccessToken,
+} from './services/connected-apps';
 
 // Who an API key acts as: the person who created it, inside the key's
 // organization. Nothing the caller sends can choose either.
@@ -19,13 +23,15 @@ export function bearerToken(headers: Headers) {
   return scheme?.toLowerCase() === 'bearer' && token ? token : null;
 }
 
-// An active, unexpired key, or null. Two indexed reads: which organization
+// An active, unexpired key (or a connected app's access token), or null. Two indexed reads: which organization
 // the key belongs to (the key is unique), then the key inside it.
 export async function readApiKey(
   headers: Headers,
 ): Promise<ApiKeyPrincipal | null> {
   const token = bearerToken(headers);
   if (!token) return null;
+  // A connected app's short-lived token acts as its connection's key.
+  if (token.startsWith(accessTokenPrefix)) return principalOfAccessToken(token);
   const organizationId = await tenantOf('api_key', token);
   if (!organizationId) return null;
   const [key] = await inTenant(organizationId, (tx) =>
