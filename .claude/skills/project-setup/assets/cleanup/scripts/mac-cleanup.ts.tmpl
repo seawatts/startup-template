@@ -317,7 +317,7 @@ export function checkoutLeftovers(
         workspace,
         KEEP.xcodeBuild,
         now,
-        (name) => name === '.next',
+        (name) => ['.next', '.output'].includes(name),
         lastWritten,
       ),
     );

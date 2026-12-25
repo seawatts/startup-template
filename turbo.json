@@ -20,8 +20,10 @@
       "env": ["STRIPE_*"]
     },
     "@seawatts/web-app#build": {
+      "cache": false,
       "dependsOn": ["@seawatts/stripe#build"],
       "env": [
+        "VERCEL_*",
         "NEXT_PUBLIC_*",
         "CLERK_*",
         "SUPABASE_*",
@@ -61,9 +63,6 @@
         "RESEND_*"
       ],
       "outputs": [
-        ".next/**",
-        "!.next/cache/**",
-        "next-env.d.ts",
         ".output/**",
         ".vercel/output/**",
         "dist/**",

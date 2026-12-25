@@ -8,9 +8,8 @@ const config: KnipConfig = {
     './package.json',
   ],
   ignoreDependencies: [
-    // Used via postcss config, not direct imports
+    // Used from CSS, not imported
     'tailwindcss',
-    '@tailwindcss/postcss',
     // The API server's workflow backend, loaded by name from
     // WORKFLOW_TARGET_WORLD (docs/agents/server.md)
     '@workflow/world-postgres',
@@ -18,7 +17,6 @@ const config: KnipConfig = {
   ignoreExportsUsedInFile: true,
   ignoreWorkspaces: [
     'apps/ios',
-    'tooling/next',
     'tooling/commitlint',
     'tooling/typescript',
     'tooling/github',

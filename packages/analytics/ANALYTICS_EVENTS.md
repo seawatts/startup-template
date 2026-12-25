@@ -122,7 +122,7 @@ This document outlines all the PostHog analytics events being tracked in the Sea
 ## Implementation Notes
 
 ### MetricLink Component
-The `MetricLink` component automatically tracks navigation events when used instead of regular Next.js `Link` components. It extends the Link functionality with PostHog analytics tracking.
+The `MetricLink` component automatically tracks navigation events when used instead of regular `Link` components. It extends the Link functionality with PostHog analytics tracking.
 
 ### Manual Tracking
 For actions that don't involve navigation (like button clicks, form submissions), PostHog events are manually captured using `posthog.capture()`.

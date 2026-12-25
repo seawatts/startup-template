@@ -37,7 +37,7 @@ export function ORPCReactProvider({
     createUtils(
       createClient({
         ...config,
-        sourceHeader: config.sourceHeader ?? 'nextjs-react',
+        sourceHeader: config.sourceHeader ?? 'web-app',
       }),
     ),
   );

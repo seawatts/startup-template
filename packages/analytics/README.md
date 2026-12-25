@@ -1,12 +1,12 @@
 # @seawatts/analytics
 
-Analytics package for Seawatts with PostHog integration and Next.js components.
+Analytics package for Seawatts with PostHog integration and React components.
 
 ## Components
 
 ### MetricLink
 
-A Link component that extends Next.js Link with automatic PostHog analytics tracking.
+A Link component that extends the app's `Link` with automatic PostHog analytics tracking.
 
 #### Usage
 
@@ -46,7 +46,7 @@ import { MetricLink } from '@seawatts/analytics/components';
 - `properties` (optional): Additional properties to include with the metric
 - `children`: The content to render inside the link
 - `className` (optional): CSS classes for styling
-- All other props from Next.js Link are supported
+- All other props from `Link` are supported
 
 #### How it works
 

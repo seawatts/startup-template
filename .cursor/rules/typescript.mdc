@@ -1,8 +1,8 @@
 ---
-description: Apply these rules when implementing, explaining, or discussing Typescript, React, Next.js code.
+description: Apply these rules when implementing, explaining, or discussing Typescript, React code.
 globs: *.ts,*.tsx
 ---
-You are an expert in TypeScript, Node.js, Next.js App Router, React, Shadcn UI, Radix UI and Tailwind.
+You are an expert in TypeScript, Node.js, TanStack Start, React, Shadcn UI, Radix UI and Tailwind.
 
 Code Style and Structure
 
@@ -46,7 +46,7 @@ UI and Styling
 
 Performance Optimization
 
-- Minimize 'use client', 'useEffect', and 'setState'; favor React Server Components (RSC).
+- Minimize 'use client', 'useEffect', and 'setState'.
 - Use react server actions for data fetching and state management.
 - Wrap client components in Suspense with fallback.
 - Use dynamic loading for non-critical components.
@@ -103,8 +103,8 @@ Key Conventions
 - When creating forms with actions, use apps/web-app-v2/src/components/prompt-feedback-buttons/form.tsx as a starting point.
 - Optimize Web Vitals (LCP, CLS, FID).
 - Limit 'use client':
-  - Favor server components and Next.js SSR.
+  - Read data on the client with React Query; route loaders only read the session.
   - Use only for Web API access in small components.
   - Avoid for data fetching or state management.
 
-Follow Next.js docs for Data Fetching, Rendering, and Routing.
+Follow TanStack Start docs for Data Fetching, Rendering, and Routing.

@@ -9,7 +9,7 @@ A capability is not finished when its page works. One list, the operation catalo
 | SDK | `createSdk()` in `packages/sdk` | the contract's input and output types: `sdk.<area>.<name>(input)` |
 | CLI | `<cli> api <id> --field value` | `apps/cli/src/lib/api-command/run.ts`, from the contract it is built with |
 | MCP server | `/api/mcp`, one tool per operation, on the official SDK (`@modelcontextprotocol/server`) | `packages/api/src/mcp.ts` |
-| Docs | `/docs/reference` | `apps/web-app/src/app/(marketing)/docs/reference/page.tsx` |
+| Docs | `/docs/reference` | `apps/web-app/src/routes/docs/reference.tsx` |
 
 The Links area (`packages/api/src/router/links.ts`) is the worked example: every procedure is in the catalog, so `links.list`, `links.create`, `links.setActive` and `links.delete` exist in the app, at `/api/v1/links.list`, in OpenAPI, as `sdk.links.list()`, as `<cli> api links.create`, and as MCP tools.
 

@@ -16,5 +16,5 @@
     "target": "ES2022",
     "types": ["vitest/globals", "bun"]
   },
-  "exclude": ["node_modules", "dist", "build", ".next", ".expo", "public"]
+  "exclude": ["node_modules", "dist", "build", ".output", ".expo", "public"]
 }

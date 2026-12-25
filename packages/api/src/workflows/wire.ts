@@ -1,6 +1,6 @@
 // Connects published events and schedules to durable workflows. Each host
 // that runs the API calls it once at start: the web app from
-// instrumentation.ts, the API server from its main.ts. Nothing here runs
+// src/server/start.ts, the API server from its main.ts. Nothing here runs
 // until an event or a schedule needs it, so a host's first answer loads
 // none of the workflow runtime.
 export async function wireWorkflows() {

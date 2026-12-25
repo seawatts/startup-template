@@ -1,6 +1,5 @@
 {
   "compilerOptions": {
-    "incremental": true,
     "paths": {
       "@seawatts/analytics/*": ["../../packages/analytics/src/*"],
       "@seawatts/stripe/*": ["../../packages/stripe/src/*"],
@@ -8,20 +7,9 @@
       "@seawatts/zustand/*": ["../../packages/zustand/src/*"],
       "~/*": ["./src/*"]
     },
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
     "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo.json"
   },
-  "exclude": ["node_modules", ".next"],
-  "extends": "@seawatts/tsconfig/nextjs.json",
-  "include": [
-    "next-env.d.ts",
-    "next.config.ts",
-    "**/*.ts",
-    "**/*.tsx",
-    ".next/types/**/*.ts"
-  ]
+  "exclude": ["node_modules", ".output", ".nitro"],
+  "extends": "@seawatts/tsconfig/web.json",
+  "include": ["**/*.ts", "**/*.tsx"]
 }

@@ -1,15 +1,17 @@
-// Post-deploy check: one request to every kind of server function, not just
-// the health route and a page. A function that cannot load its packages on
-// the production runtime answers 500 here while health stays green.
+// Post-deploy check: one request to every kind of address, not just the
+// health route and a page. Code that cannot load its packages on the
+// production runtime answers 500 here while health stays green.
 //
 //   bun scripts/check-deploy.ts https://your-app.example
 //
 // Each request expects the status the route gives a caller with no
-// credentials, which proves the function loaded and ran its own code.
+// credentials, which proves its code loaded and ran.
 // Nothing here signs in, writes or sends.
 
 type Probe = {
   kind: string;
+  /** Reads the database, or fails without its settings. */
+  database?: boolean;
   path: string;
   method?: 'GET' | 'POST';
   expect: number[];
@@ -29,21 +31,23 @@ const probes: Probe[] = [
   },
   { expect: [401], kind: 'cron', path: '/api/cron/warm' },
   { expect: [401], kind: 'schedule cron', path: '/api/cron/schedules' },
-  { expect: [401], kind: 'oRPC', path: '/api/rpc/__warm' },
+  { expect: [401], kind: 'oRPC', path: '/api/rpc/links/list' },
   { expect: [200], kind: 'REST catalog', path: '/api/v1' },
   { expect: [200], kind: 'OpenAPI document', path: '/api/v1/openapi.json' },
   { expect: [401], kind: 'MCP', path: '/api/mcp' },
-  { expect: [404], kind: 'database read', path: `/api/s/${unknown}` },
+  {
+    database: true,
+    expect: [404],
+    kind: 'database read',
+    path: `/api/s/${unknown}`,
+  },
   { expect: [200], kind: 'marketing page', path: '/' },
   { expect: [200], kind: 'docs page', path: '/docs' },
   { expect: [200], kind: 'sign-in page', path: '/sign-in' },
-  { expect: [307], kind: 'signed-out product redirect (proxy)', path: '/app' },
-  // Not prerendered, so the function renders it and loads its external packages.
-  {
-    expect: [200, 404],
-    kind: 'page with an external package',
-    path: `/blog/${unknown}`,
-  },
+  { expect: [307], kind: 'signed-out product redirect', path: '/app' },
+  { expect: [200], kind: 'sitemap', path: '/sitemap.xml' },
+  // Not built ahead, so the server renders it.
+  { expect: [404], kind: 'page that does not exist', path: `/blog/${unknown}` },
 ];
 
 async function run(base: string, probe: Probe) {
@@ -75,15 +79,12 @@ async function run(base: string, probe: Probe) {
   }
 }
 
-if (import.meta.main) {
-  const base = process.argv[2];
-  if (!base) {
-    console.error('Usage: bun scripts/check-deploy.ts <base url>');
-    process.exit(1);
-  }
-  const results = await Promise.all(probes.map((probe) => run(base, probe)));
+/** Asks every kind of address and prints the answers; true when all are right. */
+export async function checkDeploy(base: string, { database = true } = {}) {
+  const asked = probes.filter((probe) => database || !probe.database);
+  const results = await Promise.all(asked.map((probe) => run(base, probe)));
   let failed = 0;
-  probes.forEach((probe, index) => {
+  asked.forEach((probe, index) => {
     const result = results[index];
     if (!result) return;
     if (!result.ok) failed += 1;
@@ -91,11 +92,19 @@ if (import.meta.main) {
       `${result.ok ? 'ok  ' : 'FAIL'} ${result.status.padEnd(4)} ${String(result.ms).padStart(5)} ms  ${(probe.method ?? 'GET').padEnd(4)} ${probe.path}  (${probe.kind}; expects ${probe.expect.join(' or ')})`,
     );
   });
-  if (failed > 0) {
-    console.error(
-      `\n${failed} of ${probes.length} kinds of function did not answer as expected.`,
-    );
+  console.log(
+    failed > 0
+      ? `\n${failed} of ${asked.length} kinds of address did not answer as expected.`
+      : `\nAll ${asked.length} kinds of address answered.`,
+  );
+  return failed === 0;
+}
+
+if (import.meta.main) {
+  const base = process.argv[2];
+  if (!base) {
+    console.error('Usage: bun scripts/check-deploy.ts <base url>');
     process.exit(1);
   }
-  console.log(`\nAll ${probes.length} kinds of function answered.`);
+  if (!(await checkDeploy(base))) process.exit(1);
 }

@@ -13,7 +13,7 @@
 ### 🚀 Production Ready
 - **4 Applications**: Web app, CLI, Chrome extension, iOS
 - **12 Shared Packages**: Database, API, UI, AI, analytics, payments, and more
-- **Modern Stack**: Next.js 15, React 19, oRPC, Drizzle ORM, Supabase
+- **Modern Stack**: TanStack Start, React 19, oRPC, Drizzle ORM, Supabase
 - **Developer Experience**: Bun, Turborepo, Biome, comprehensive tooling
 
 ## Quick Start
@@ -51,13 +51,13 @@ and downloading the database CA need the owner's browser.
 bun dev
 
 # Or start specific apps
-bun dev:next          # Web app only
+bun dev:web          # Web app only
 ```
 
 ## Architecture Overview
 
 ### Apps
-- **Web App** (`apps/web-app`): Next.js 16 with App Router
+- **Web App** (`apps/web-app`): TanStack Start (Vite and Nitro)
 - **CLI** (`apps/cli`): Cross-platform command-line tool
 - **Chrome Extension** (`apps/chrome-extension`): WXT popup that signs in with OAuth and makes a short link from the open tab
 - **iOS** (`apps/ios`): Native iOS app
@@ -128,7 +128,7 @@ bun install
 bun dev
 
 # Start only the web app
-bun dev:next
+bun dev:web
 
 # Run tests
 bun test
@@ -194,7 +194,7 @@ bun publish
 - ✅ **End-to-End Type Safety** with oRPC
 - ✅ **AI Integration** with the AI SDK and OpenRouter
 - ✅ **Cross-Platform** development
-- ✅ **Modern Stack** (Next.js 15, React 19)
+- ✅ **Modern Stack** (TanStack Start, React 19)
 - ✅ **Production Ready** with comprehensive tooling
 - ✅ **Developer Experience** optimized for AI workflows
 

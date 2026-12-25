@@ -22,6 +22,7 @@
 | [releases.md](releases.md) | Shipping to production, rolling back, bumping or patching a dependency, adding a build-time check |
 | [speed.md](speed.md) | Making a screen or a save faster, or adding reads to a hot path |
 | [tests.md](tests.md) | Adding or moving a test, running the browser tests, measuring a screen's speed |
+| [web-app.md](web-app.md) | Adding a page, a picture, a public setting, or anything about how the web app is built and served |
 | [ui.md](ui.md) | Any visible change: themes, phone layout, loading states, saves |
 | [buttons.md](buttons.md) | Adding an action, link or button anywhere, including email |
 | [copy.md](copy.md) | Writing or editing marketing or docs copy |

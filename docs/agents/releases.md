@@ -5,9 +5,8 @@ How a build reaches production, how it comes back, and how dependencies change. 
 ## Promotion is gated on the real deployment
 
 - Build a staged production deployment, then send one request to every kind of function before promoting it: a static page, a rendered app page, the API, a cron (expect its auth refusal), each webhook (expect its signature refusal), MCP, the auth routes, a database read, and every route that loads an external package. Any 5xx blocks promotion. `bun check:deploy <url>` is that list ([bun.md](bun.md#changing-the-hosted-runtime)); add a probe with each new kind of function.
-- Local suites, `next start` and a local `vercel build` can all pass while production fails, because a hosted function has only its traced files. Two real cases: a runtime switch after which functions could not load `stripe` and `jose` from their traced files, and a root `"type": "module"` traced into the CommonJS proxy function, after which every `/app` request failed with `ERR_REQUIRE_ESM`.
-- `bun run check:trace` runs at the end of every build and loads every route, page, the proxy and instrumentation from only their traced files, so that class of failure stops the deployment before it goes live.
-- `"type": "module"` lives in `apps/web-app/src/package.json`, never in the app's root `package.json`, for the reason above. Config files name their format in the extension (`.ts`, `.mjs`, `.cjs`).
+- Local suites can pass while production fails, because a hosted function has only the files its build put beside it. A runtime switch once left functions without `stripe` and `jose`.
+- `bun run check:build` runs at the end of every build: it starts the built app from an empty folder and asks every kind of address, so that class of failure stops the deployment before it goes live.
 - Prove a new build-time check on a real production build. A preview can fail earlier (no database variables) and hide it, and the build machine differs from yours: its temp folder is another filesystem, so a hard link fails with `EXDEV` and a copy is needed.
 
 ## Rollback
@@ -31,7 +30,7 @@ How a build reaches production, how it comes back, and how dependencies change. 
 
 - Measure the build machine (memory, swap, free disk) before tuning. Size a swap file to the free disk; one that fills the disk kills the build.
 - Upload source maps to error tracking after the build has exited, then delete them. Uploading inside the bundler hook holds them while the build still holds its own memory.
-- A route that traces the whole app (an image or share-card route that imports app code) bloats every function. Keep such a route's imports narrow.
+- Pages, API and workflows are one function, split into chunks that load on use. Keep heavy imports behind `await import()` ([speed.md](speed.md#server-cold-start-is-code-size)).
 
 ## Dependencies
 

@@ -3,7 +3,6 @@
 import { CalendarIcon } from '@radix-ui/react-icons';
 import type { VariantProps } from 'class-variance-authority';
 import { addDays, format } from 'date-fns';
-import { useSearchParams } from 'next/navigation';
 import * as React from 'react';
 import type { DateRange } from 'react-day-picker';
 import { Button, type buttonVariants } from '../components/button';
@@ -68,9 +67,10 @@ export function DateRangePicker({
   className,
   ...props
 }: DateRangePickerProps) {
-  const searchParams = useSearchParams();
-
   const [date, setDate] = React.useState<DateRange | undefined>(() => {
+    const searchParams = new URLSearchParams(
+      typeof window === 'undefined' ? '' : window.location.search,
+    );
     const fromParam = searchParams.get('from');
     const toParam = searchParams.get('to');
 

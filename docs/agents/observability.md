@@ -74,6 +74,6 @@ PostHog's free tier is the budget, and one flood can spend a month of it in a da
 - Make recent logs readable to Claude through an MCP connector (the host's runtime-logs connector or the analytics tool's logs), with the same redaction.
 - Never log secrets, tokens, headers that carry them, or user content. Redact in the logger, not at each call site.
 
-## Next.js setup
-- `instrumentation.ts` `register()` sets up error tracking and tracing for the server with `await import()`, so the SDKs don't load on every cold start before they're needed; `onRequestError` reports server render and route errors.
-- The browser client initializes once in the root layout, with session recording and autocapture configured to mask text and inputs.
+## Web app setup
+- `apps/web-app/src/server/start.ts` hooks Nitro's `error` event, so every request that throws is reported once; `src/server.ts` reports a page whose loader threw, by its route. Both go through `src/server/report-error.ts`, which names the area from the address without its ids.
+- The browser client initializes once in the root route, with session recording and autocapture configured to mask text and inputs.
