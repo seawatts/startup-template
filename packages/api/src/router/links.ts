@@ -1,19 +1,22 @@
 import { ORPCError } from '@orpc/server';
+import {
+  linkIdInput,
+  linksCreateInput,
+  linksListInput,
+  linksSetActiveInput,
+} from '@seawatts/api-contracts/schemas';
 import { ShortUrls } from '@seawatts/db/schema/short-urls';
 import { inTenant } from '@seawatts/db/transaction';
 import { and, desc, eq } from 'drizzle-orm';
-import { z } from 'zod';
 import type { Context } from '../context';
 import { protectedProcedure } from '../orpc';
 
 // The example area: short links an organization shares (`/s/<code>`).
 // Copy this file's shape for a new area. One procedure each for list,
 // create, change and delete; every one in the operation catalog
-// (operations.ts) so the app, REST, OpenAPI, the SDK, the CLI and MCP all
+// (@seawatts/api-contracts) so the app, REST, OpenAPI, the SDK, the CLI and MCP all
 // get it; every save in product-events.ts. Tenant rows are read and written
 // inside `inTenant`, and every query also filters by the organization.
-
-const codePattern = /^[a-z0-9-]{3,64}$/;
 
 function organizationOf(ctx: Context) {
   if (!ctx.auth.orgId || !ctx.auth.userId)
@@ -66,23 +69,7 @@ async function linkOf(organizationId: string, id: string) {
 
 export const linksRouter = {
   create: protectedProcedure
-    .input(
-      z.object({
-        code: z
-          .string()
-          .regex(
-            codePattern,
-            'A code is 3 to 64 lowercase letters, numbers or hyphens.',
-          )
-          .optional()
-          .describe('The part after /s/. Left out, a random one is made.'),
-        redirectUrl: z
-          .string()
-          .url('Enter a full address, starting with https://.')
-          .max(2048)
-          .describe('Where the link sends people.'),
-      }),
-    )
+    .input(linksCreateInput)
     .handler(async ({ context: ctx, input }) => {
       const { organizationId, userId } = organizationOf(ctx);
       // A chosen code that is taken fails; a random one tries again.
@@ -114,7 +101,7 @@ export const linksRouter = {
     }),
 
   delete: protectedProcedure
-    .input(z.object({ id: z.string().min(1) }))
+    .input(linkIdInput)
     .handler(async ({ context: ctx, input }) => {
       const { organizationId } = organizationOf(ctx);
       const [deleted] = await inTenant(organizationId, (tx) =>
@@ -135,24 +122,14 @@ export const linksRouter = {
 
   get: protectedProcedure
     .route({ method: 'GET' })
-    .input(z.object({ id: z.string().min(1) }))
+    .input(linkIdInput)
     .handler(({ context: ctx, input }) =>
       linkOf(organizationOf(ctx).organizationId, input.id),
     ),
 
   list: protectedProcedure
     .route({ method: 'GET' })
-    .input(
-      z.object({
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(100)
-          .default(50)
-          .describe('How many, newest first (50 unless given, 100 at most).'),
-      }),
-    )
+    .input(linksListInput)
     .handler(async ({ context: ctx, input }) => {
       const { organizationId } = organizationOf(ctx);
       return inTenant(organizationId, (tx) =>
@@ -166,7 +143,7 @@ export const linksRouter = {
     }),
 
   setActive: protectedProcedure
-    .input(z.object({ active: z.boolean(), id: z.string().min(1) }))
+    .input(linksSetActiveInput)
     .handler(async ({ context: ctx, input }) => {
       const { organizationId } = organizationOf(ctx);
       const [link] = await inTenant(organizationId, (tx) =>

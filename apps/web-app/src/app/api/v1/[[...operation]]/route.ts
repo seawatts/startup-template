@@ -1,10 +1,7 @@
 import { readApiKey, recordApiKeyUse } from '@seawatts/api/api-key-context';
 import { openApiDocument } from '@seawatts/api/openapi';
-import {
-  callOperation,
-  describeOperations,
-  OperationError,
-} from '@seawatts/api/operation-runtime';
+import { callOperation, OperationError } from '@seawatts/api/operation-runtime';
+import { describeOperations } from '@seawatts/api-contracts/describe';
 import { after } from 'next/server';
 import { productName } from '~/server/product';
 

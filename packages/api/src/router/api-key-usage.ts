@@ -1,5 +1,9 @@
 import { ORPCError } from '@orpc/server';
 import {
+  apiKeyUsageRecentInput,
+  apiKeyUsageStatsInput,
+} from '@seawatts/api-contracts/schemas';
+import {
   ApiKeyUsage,
   CreateApiKeyUsageSchema,
 } from '@seawatts/db/schema/api-keys';
@@ -172,13 +176,7 @@ export const apiKeyUsageRouter = {
 
   // Get recent usage
   recent: protectedProcedure
-    .input(
-      z.object({
-        apiKeyId: z.string().optional(),
-        limit: z.number().min(1).max(100).default(50),
-        type: z.enum(['mcp-server']).optional(),
-      }),
-    )
+    .input(apiKeyUsageRecentInput)
     .route({ method: 'GET' })
     .handler(async ({ context: ctx, input }) => {
       if (!ctx.auth.orgId)
@@ -213,13 +211,7 @@ export const apiKeyUsageRouter = {
 
   // Get usage statistics
   stats: protectedProcedure
-    .input(
-      z.object({
-        apiKeyId: z.string().optional(),
-        days: z.number().min(1).max(365).default(30),
-        type: z.enum(['mcp-server']).optional(),
-      }),
-    )
+    .input(apiKeyUsageStatsInput)
     .route({ method: 'GET' })
     .handler(async ({ context: ctx, input }) => {
       if (!ctx.auth.orgId)

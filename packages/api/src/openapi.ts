@@ -1,6 +1,7 @@
-import type { DescribedOperation } from './operation-runtime';
+import type { DescribedOperation } from '@seawatts/api-contracts/describe';
 
-// The OpenAPI 3.1 document for the public API, generated from the catalog.
+// The OpenAPI 3.1 document for the public API, generated from the contract
+// (@seawatts/api-contracts): each operation's input and output schema.
 // Every operation is `POST /api/v1/<id>` with its input as a JSON body and
 // its result under `data`; a read that takes no input also answers GET.
 export function openApiDocument(
@@ -27,7 +28,7 @@ export function openApiDocument(
             content: {
               'application/json': {
                 schema: {
-                  properties: { data: {} },
+                  properties: { data: operation.outputSchema },
                   required: ['data'],
                   type: 'object',
                 },

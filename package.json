@@ -1,6 +1,7 @@
 {
   "catalog": {
     "@orpc/client": "1.16.2",
+    "@orpc/contract": "1.16.2",
     "@orpc/server": "1.16.2",
     "@orpc/tanstack-query": "1.16.2",
     "@supabase/supabase-js": "2.99.0",
@@ -80,10 +81,9 @@
     "lint:ws": "bunx sherif@latest",
     "operators": "bun packages/db/scripts/operators.ts",
     "postinstall": "bun lint:ws",
-    "release": "bun scripts/release/index.ts",
-    "release:ci": "bun scripts/release/index.ts --ci",
-    "release:dry-run": "bun scripts/release/index.ts --dry-run",
     "scripts": "bun run scripts/run.ts",
+    "sdk:check": "bun scripts/sdk/check.ts",
+    "sdk:version": "bun scripts/sdk/version.ts",
     "test": "bun test",
     "test:e2e": "cd apps/web-app && bun run test:e2e",
     "test:integ": "turbo run test --filter=@seawatts/integ-test",

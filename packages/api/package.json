@@ -4,6 +4,7 @@
     "@orpc/server": "catalog:",
     "@orpc/tanstack-query": "catalog:",
     "@seawatts/analytics": "workspace:*",
+    "@seawatts/api-contracts": "workspace:*",
     "@seawatts/auth": "workspace:*",
     "@seawatts/db": "workspace:*",
     "@seawatts/id": "workspace:*",

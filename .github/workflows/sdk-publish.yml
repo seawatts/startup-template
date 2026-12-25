@@ -1,0 +1,34 @@
+name: Publish SDK
+
+# Merging a `bun sdk:version` change publishes the contract and the SDK to
+# npm (docs/agents/interfaces.md). Off until the repository variable
+# SDK_PUBLISH is `enabled` and the NPM_TOKEN secret is set; it runs only when
+# a versioned package.json changes, so it costs nothing otherwise.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/api-contracts/package.json
+      - packages/sdk/package.json
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sdk-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: vars.SDK_PUBLISH == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./tooling/github/setup
+      - run: bun sdk:check
+      - run: bun scripts/sdk/publish.ts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

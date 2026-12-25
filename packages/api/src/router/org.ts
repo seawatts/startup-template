@@ -1,4 +1,5 @@
 import { ORPCError } from '@orpc/server';
+import { orgUpdateNameInput } from '@seawatts/api-contracts/schemas';
 import { ApiKeys } from '@seawatts/db/schema/api-keys';
 import { OrgMembers, Orgs } from '@seawatts/db/schema/organizations';
 import { inTenant } from '@seawatts/db/transaction';
@@ -98,18 +99,7 @@ export const orgRouter = {
     }),
 
   updateName: protectedProcedure
-    .input(
-      z.object({
-        name: z
-          .string()
-          .min(3)
-          .max(50)
-          .regex(
-            /^[a-z0-9-]+$/,
-            'Name can only contain lowercase letters, numbers, and hyphens',
-          ),
-      }),
-    )
+    .input(orgUpdateNameInput)
     .handler(async ({ context: ctx, input }) => {
       await activeAdmin(ctx, 'rename the organization');
       if (!ctx.auth.orgId)

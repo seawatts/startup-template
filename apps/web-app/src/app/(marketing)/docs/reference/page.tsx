@@ -1,4 +1,4 @@
-import { describeOperations } from '@seawatts/api/operation-runtime';
+import { describeOperations } from '@seawatts/api-contracts/describe';
 import { Badge } from '@seawatts/ui/badge';
 import type { Metadata } from 'next';
 import { CodeBlock } from '../../_components/docs/code-block';
