@@ -1,23 +1,26 @@
 {
   "dependencies": {
-    "@boundaryml/baml": "0.219.0"
+    "@openrouter/ai-sdk-provider": "3.1.0",
+    "@seawatts/analytics": "workspace:*",
+    "ai": "7.0.109",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@seawatts/tsconfig": "workspace:*",
+    "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
   "exports": {
-    "./*": "./src/baml_client/*.ts",
-    "./react/*": "./src/baml_client/react/*.ts"
+    "./generation-trace": "./src/generation-trace.ts",
+    "./model": "./src/model.ts",
+    "./suggest-improvements": "./src/suggest-improvements.ts"
   },
   "license": "MIT",
   "name": "@seawatts/ai",
   "private": true,
   "scripts": {
-    "build": "bun generate",
     "clean": "git clean -xdf .turbo node_modules dist",
-    "dev": "bun generate && tsc --watch",
-    "generate": "bunx @boundaryml/baml@latest generate --from ./src/baml_src",
+    "test": "bun test",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false"
   },
   "type": "module",

@@ -2,7 +2,6 @@
   "dependencies": {
     "@clerk/chrome-extension": "3.1.0",
     "@seawatts/auth": "workspace:*",
-    "@seawatts/logger": "workspace:*",
     "@seawatts/ui": "workspace:*",
     "@t3-oss/env-nextjs": "catalog:",
     "@vercel/analytics": "1.6.1",

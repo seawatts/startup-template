@@ -14,17 +14,10 @@ import { expect, test } from 'bun:test';
 
 const root = `${import.meta.dir}/../..`;
 
-// Generated code from a library, not ours.
-const generated = ['packages/ai/src/baml_client/'];
-
 async function files(pattern: string) {
   const found: string[] = [];
   for await (const path of new Bun.Glob(pattern).scan({ cwd: root }))
-    if (
-      !path.includes('/node_modules/') &&
-      !generated.some((prefix) => path.startsWith(prefix))
-    )
-      found.push(path);
+    if (!path.includes('/node_modules/')) found.push(path);
   return found;
 }
 

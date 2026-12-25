@@ -28,7 +28,6 @@
       "!**/node_modules",
       "!**/.next",
       "!**/.react-email",
-      "!**/baml_client",
       "!**/.turbo",
       "!**/*.min.*",
       "!bun.lock",
