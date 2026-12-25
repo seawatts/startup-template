@@ -25,3 +25,14 @@ Do these in order. Each needs {{OWNER}}'s go.
 4. Set `main` to `false`. From that merge on, the workflow deploys.
 
 To go back, set `main` to `true`. Rollbacks and the reasons behind the probes are in [releases](releases.md).
+{{#RELEASE_RUNNER}}
+
+## On the Mac's runners
+
+The release jobs run on GitHub's runners until the repository variable `{{ENV}}_RUNS_ON` names the Mac's. Then they run on two Linux runners in a VM on {{OWNER}}'s Mac: GitHub's runner image as amd64 containers through Rosetta, so the steps see the same x86-64 Linux. The VM shares nothing with the Mac (no folders, no SSH agent, no ports), and jobs read their keys from the repository's secrets as they do on GitHub. In Shuffl, the first release on the Mac went live in 8 minutes against 11 to 14 on GitHub, and it costs no Actions minutes.
+
+- **Turn it on** (each step with {{OWNER}}'s go): on the Mac, in this checkout, signed in to `gh` as an admin, run `bash scripts/release-runner/mac.sh install`. It makes the VM (the Mac's memory less 6 GB, at most 24 GB), builds the image, registers the runners and starts the VM at login. Then `gh variable set {{ENV}}_RUNS_ON --repo {{REPO}} --body {{SLUG}}-release`.
+- **Go back**: `gh variable delete {{ENV}}_RUNS_ON --repo {{REPO}}`. One run can skip the Mac: start the workflow by hand with `machine` set to `github`.
+- **Look**: `bash scripts/release-runner/mac.sh status` (VM, containers, runners, the variable) and `check` (the tools jobs expect). `uninstall` unregisters the runners and deletes the VM, once the variable is gone.
+- A Mac that sleeps or is busy with other builds slows or holds releases. Keep it on power, and if a release sits queued for more than half an hour, delete the variable and start the run again.
+{{/RELEASE_RUNNER}}

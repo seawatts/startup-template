@@ -48,7 +48,7 @@ Write the answers to a file outside the repository:
 }
 ```
 
-- `runner` is `self-hosted` only for a private repository with its own Mac. The installer refuses it on a public one.
+- `runner` is `self-hosted` only for a private repository with its own Mac. The installer refuses it on a public one. With `release` it adds `scripts/release-runner/` (Linux runners in a VM on the Mac); release jobs stay on GitHub's runners until a repository variable moves them, so it can be switched back in one command.
 - `bundleId` and `appleTeam` are only for `ios`. `macCheckout` is the checkout on the Mac when it isn't `src/github.com/<repo>`.
 
 ```

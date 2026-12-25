@@ -42,7 +42,7 @@ test('every release job runs on the runner this project chose', () => {
   const jobs = workflow.match(/^ {4}runs-on: .+$/gm) ?? [];
   expect(jobs.length).toBeGreaterThanOrEqual(4);
   for (const runsOn of jobs) {
-    expect(runsOn).toBe('    runs-on: {{RELEASE_RUNNER}}');
+    expect(runsOn).toBe("    runs-on: {{RELEASE_RUNNER}}");
   }
   // The Mac's global tools stay as they are.
   expect(workflow).not.toContain('npm install --global');
