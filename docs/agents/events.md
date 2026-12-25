@@ -22,7 +22,7 @@ Loading a page or calling a GET procedure changes nothing: no backfilling, no "c
 
 ## One map, durable handlers
 
-`apps/web-app/src/workflows/event-handlers.ts` is the one map from each event to its named handlers. Each published event starts one `eventWorkflow` run (Vercel Workflow), and each handler is a step of its own: retried alone, and a failure names it.
+`packages/api/src/workflows/event-handlers.ts` is the one map from each event to its named handlers. Each published event starts one `eventWorkflow` run (Vercel Workflow), and each handler is a step of its own: retried alone, and a failure names it.
 
 A handler:
 
@@ -52,9 +52,9 @@ The example: `apiKeys.create` and `apiKeys.update` publish `apiKey.expirySet`; i
 
 ## Running it
 
-- `withWorkflow` in `apps/web-app/next.config.ts` compiles `'use workflow'` and `'use step'` functions; keep them in `apps/web-app/src/workflows`. Workflow functions only orchestrate (steps, `sleep`); everything with I/O is a step.
-- `instrumentation.ts` registers delivery (`server/event-delivery.ts`). The proxy matcher skips `/.well-known/workflow/`.
-- Locally runs are files under `apps/web-app/.next/workflow-data`; on Vercel they show under the project's Workflows tab. No extra environment variables.
+- Workflows live in `packages/api/src/workflows`, shared by both hosts. Workflow functions only orchestrate (steps, `sleep`); everything with I/O is a step. Keep a workflow's file and name: they are its id, and a sleeping chain hands over to the next run by that id.
+- Each host calls `wireWorkflows()` (`workflows/wire.ts`) at start: the web app from `instrumentation.ts`, where `withWorkflow` in `next.config.ts` compiles the workflows; the API server from `main.ts`, where `bun run build` (`workflow build`) makes the bundle ([server.md](server.md)). The proxy matcher skips `/.well-known/workflow/`.
+- On Vercel runs show under the project's Workflows tab. Elsewhere they are files under `.workflow-data` in development, or rows in Postgres with `WORKFLOW_TARGET_WORLD=@workflow/world-postgres` (the API server).
 - Tests: `packages/db/tests/unit/read-only.test.ts`, `packages/api/tests/events.test.ts` (database parts need `TEST_POSTGRES_URL`). After changing a workflow, run the built app, make the save and watch the run finish.
 
 ## Backstops and what stays periodic

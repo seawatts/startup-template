@@ -14,8 +14,8 @@ const slot = Symbol.for('startup-template.schedules.start');
 type Registry = { [slot]?: StartSchedule | null };
 
 /**
- * The host says how a schedule's chain starts. The web app starts a durable
- * workflow (apps/web-app/src/instrumentation.ts). A host that wires nothing
+ * The host says how a schedule's chain starts. Each host starts a durable
+ * workflow (workflows/wire.ts). A host that wires nothing
  * (tests, scripts, seeds) keeps the row: tests run what is due with
  * `runDueSchedules`, and the reconciliation starts the chain where there are
  * workflows.

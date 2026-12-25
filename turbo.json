@@ -30,6 +30,9 @@
         "POSTGRES_*",
         "POSTHOG_*",
         "OPENROUTER_API_KEY",
+        "API_URL",
+        "APP_URL",
+        "WORKFLOW_*",
         "STRIPE_*",
         "RESEND_*"
       ]
@@ -48,6 +51,9 @@
         "BETTER_AUTH_*",
         "GOOGLE_*",
         "OPENROUTER_API_KEY",
+        "API_URL",
+        "APP_URL",
+        "WORKFLOW_*",
         "OPERATOR_*",
         "STRIPE_*",
         "RESEND_*"
@@ -79,6 +85,9 @@
         "POSTGRES_*",
         "POSTHOG_*",
         "OPENROUTER_API_KEY",
+        "API_URL",
+        "APP_URL",
+        "WORKFLOW_*",
         "OPERATOR_*",
         "STRIPE_*",
         "RESEND_*"

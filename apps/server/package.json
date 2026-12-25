@@ -1,0 +1,28 @@
+{
+  "dependencies": {
+    "@seawatts/analytics": "workspace:*",
+    "@seawatts/api": "workspace:*",
+    "@seawatts/auth": "workspace:*",
+    "@workflow/builders": "5.1.0",
+    "@workflow/world-postgres": "5.2.0",
+    "workflow": "5.5.0"
+  },
+  "devDependencies": {
+    "@seawatts/tsconfig": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "MIT",
+  "name": "@seawatts/server",
+  "private": true,
+  "scripts": {
+    "build": "workflow build",
+    "clean": "git clean -xdf .turbo node_modules .well-known .workflow-data",
+    "dev": "workflow build && bun --watch src/main.ts",
+    "start": "bun src/main.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit --emitDeclarationOnly false"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

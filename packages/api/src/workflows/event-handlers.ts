@@ -1,4 +1,4 @@
-import type { DomainEvent, EventName } from '@seawatts/api/events/catalog';
+import type { DomainEvent, EventName } from '../events/catalog';
 
 // The one map from each event to what reacts to it. To see everything that
 // happens after a save, read the event's row here; to add a reaction, add a
@@ -27,7 +27,7 @@ export const eventHandlers: Handlers = {
   'apiKey.expirySet': {
     // The key's schedule follows its expiry: written, moved or removed.
     scheduleExpiry: async (event) => {
-      const { syncSchedules } = await import('@seawatts/api/schedules/run');
+      const { syncSchedules } = await import('../schedules/run');
       return syncSchedules(event.payload.organizationId, 'apiKeys.expiry');
     },
   },
@@ -37,7 +37,7 @@ export const eventHandlers: Handlers = {
  * Handlers that only point a schedule at its next due time. They are quick
  * and idempotent, and the schedule they write is itself durable, so they
  * run where the event was published instead of in a workflow; one that
- * fails goes to the workflow and its retries (server/event-delivery.ts). A
+ * fails goes to the workflow and its retries (deliver.ts). A
  * new handler that only calls `syncSchedules` belongs here.
  */
 export const inlineHandlers: {

@@ -4,7 +4,7 @@ A capability is not finished when its page works. One list, the operation catalo
 
 | Interface | Where | Built from the catalog by |
 | --- | --- | --- |
-| REST | `POST /api/v1/<id>` (a read with no input also answers GET) | `apps/web-app/src/app/api/v1/[[...operation]]/route.ts` |
+| REST | `POST /api/v1/<id>` (a read with no input also answers GET) | `packages/api/src/http/public-api.ts` |
 | OpenAPI 3.1 | `GET /api/v1/openapi.json` | `packages/api/src/openapi.ts` |
 | SDK | `createSdk()` in `packages/sdk` | the contract's input and output types: `sdk.<area>.<name>(input)` |
 | CLI | `<cli> api <id> --field value` | `apps/cli/src/lib/api-command/run.ts`, from the contract it is built with |

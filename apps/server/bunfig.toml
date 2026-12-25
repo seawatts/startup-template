@@ -1,0 +1,6 @@
+# Code that starts a workflow gets the workflow ids it needs
+# (src/workflow-transform.ts), in the server and in its tests.
+preload = ["./src/workflow-transform.ts"]
+
+[test]
+preload = ["./src/workflow-transform.ts"]

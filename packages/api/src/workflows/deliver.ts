@@ -1,12 +1,7 @@
-import 'server-only';
-import type { DomainEvent } from '@seawatts/api/events/catalog';
 import { start } from 'workflow/api';
-import {
-  eventHandlers,
-  handlerNames,
-  inlineHandlers,
-} from '~/workflows/event-handlers';
-import { eventWorkflow } from '~/workflows/events';
+import type { DomainEvent } from '../events/catalog';
+import { eventHandlers, handlerNames, inlineHandlers } from './event-handlers';
+import { eventWorkflow } from './events';
 
 // How a published event leaves the request. Handlers that only sync a
 // schedule run here first; the rest, and any of those that failed, go to
