@@ -13,7 +13,6 @@ const config: KnipConfig = {
     'tailwindcss',
     '@tailwindcss/postcss',
     // Types for the native module's React Native peer
-    '@types/react-native',
   ],
   ignoreExportsUsedInFile: true,
   ignoreWorkspaces: [
