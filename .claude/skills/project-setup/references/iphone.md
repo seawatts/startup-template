@@ -33,7 +33,7 @@ What `--parts ios` expects of the app, how to turn each piece on, and what it wa
 Each project has its own lanes, so two or three of them together can start far more than the Mac can do: on a Mac with 18 processors, nine jobs at once pushed the load past 900 and made tests fail at random. `scripts/mac-slots.ts` is the one line they all stand in. The first job installs it for the whole Mac, and an older copy never replaces a newer one.
 
 - An app set up with this part is in the line already.
-- An app with a queue of its own copies `scripts/mac-slots.ts` and its test, then calls `takeSlot({ project, job })` right after it has its lane: lane first, slot second, in every project, so two jobs never wait for each other. A shell script uses `mac-slots run … -- <command>`.
+- An app with a queue of its own copies `scripts/mac-slots.ts` and its test, then calls `takeSlot({ project, job })` right after it has its lane: lane first, slot second, in every project, so two jobs never wait for each other. A nightly suite calls `waitTurn` before its lane, so it holds nothing while it waits. A shell script uses `mac-slots run … -- <command>`.
 - It only helps with every project in it. Jobs outside still count, since it measures how busy the processors are, but they never wait their turn.
 - `person` is for a job somebody waits on and for TestFlight, `quick` for about a minute's work, `later` for what can wait for the night.
 - `bun scripts/mac-slots.ts set --floor 2 --max 6` changes the numbers for everybody. Measure before raising them.

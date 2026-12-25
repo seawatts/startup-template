@@ -250,7 +250,7 @@ test('a run takes over a lane whose holder is gone, then frees it and logs', () 
   expect(existsSync(laneLock(1, dir))).toBe(false);
   // It also stood in the line every project on the Mac shares.
   expect(slots(join(dir, 'slots')).recent).toMatchObject([
-    { how: 'done', job: 'fixture', project: '{{SLUG}}' },
+    { how: 'done', job: 'ios:locked', project: '{{SLUG}}' },
   ]);
   const [logged] = readRuns(dir);
   expect(logged).toMatchObject({ code: 0, command: 'fixture', lane: 1 });
