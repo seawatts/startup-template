@@ -40,7 +40,8 @@
 // long asks for its `turn` before both, so that it holds nothing meanwhile.
 //
 // Nothing can keep the line shut. No job waits here longer than PATIENCE_MS;
-// then it starts, and counts as running. A slot belongs to a process: when that is
+// then it starts, and counts as running, a few minutes after any other that
+// did the same. A slot belongs to a process: when that is
 // gone, or has done no work for HUNG_AFTER_MS, or has run for LONGEST_MS, the
 // next job may start. This program ends no job. A waiting job that has
 // stopped asking is passed over. The state is an SQLite file, whose locks
@@ -61,7 +62,7 @@ import { join } from 'node:path';
 
 /** Raised with every change to this file, so that an older checkout never
  * installs itself over a newer copy. */
-export const VERSION = 3;
+export const VERSION = 4;
 
 /** Where the installed copy and its state live, for every project. */
 export const HOME =
@@ -88,8 +89,12 @@ export const HUNG_AFTER_MS = 20 * 60_000;
 export const LONGEST_MS = 6 * 60 * 60_000;
 /** The longest any job waits here, and one that a person waits on. */
 export const PATIENCE_MS = { all: 90 * 60_000, person: 5 * 60_000 };
-/** How long past that a caller gives a program that does not answer. */
-const GRACE_MS = 60_000;
+/** Jobs whose patience has run out start this far apart, so that long waits
+ * never end in many starts at once. One that a person waits on is not held. */
+export const APART_MS = 3 * 60_000;
+/** How long past its patience a caller gives a program that does not answer:
+ * for most jobs, time for five others to start first. */
+const GRACE_MS = { all: 5 * APART_MS, person: 60_000 };
 /** A waiting job that has not asked for this long is passed over. */
 export const SILENT_MS = 30_000;
 const POLL_MS = 2_000;
@@ -297,11 +302,21 @@ const limitsIn = (db: Database): Limits => ({
   ...LIMITS,
   ...Object.fromEntries(
     db
-      .query<{ name: string; value: number }, []>('SELECT * FROM settings')
+      .query<{ name: string; value: number }, []>(
+        "SELECT * FROM settings WHERE name IN ('floor', 'max')",
+      )
       .all()
       .map(({ name, value }) => [name, value]),
   ),
 });
+
+/** When a job last started because its patience had run out. */
+const lastOverdue = (db: Database) =>
+  db
+    .query<{ value: number }, []>(
+      "SELECT value FROM settings WHERE name = 'lastOverdue'",
+    )
+    .get()?.value ?? 0;
 
 const runningIn = (db: Database) =>
   db.query<Running, []>('SELECT * FROM running ORDER BY began').all();
@@ -410,13 +425,19 @@ export async function hold(ask: Ask, dir = HOME, only?: 'turn') {
     );
     const line = inLine(waiting, running, now);
     const spare = spareOf(samples, Math.max(0, ...running.map((r) => r.began)));
-    if (
-      !has &&
-      now - asked < patienceOf(ask) &&
-      (line[0]?.id !== id ||
-        !mayStart(running.length, limitsIn(db), spare, ask.person))
-    ) {
-      return { ahead: line.findIndex((w) => w.id === id), running };
+    const itsTurn =
+      line[0]?.id === id &&
+      mayStart(running.length, limitsIn(db), spare, ask.person);
+    if (!has && !itsTurn) {
+      const overdue =
+        now - asked >= patienceOf(ask) &&
+        (ask.person || now - lastOverdue(db) >= APART_MS);
+      if (!overdue) {
+        return { ahead: line.findIndex((w) => w.id === id), running };
+      }
+      db.query("INSERT OR REPLACE INTO settings VALUES ('lastOverdue', ?)").run(
+        now,
+      );
     }
     leave();
     if (!has && !only) {
@@ -551,6 +572,14 @@ function usage(problem: string): never {
   process.exit(2);
 }
 
+/** When this process asked for its turn, if it did. */
+let turnAsked: number | undefined;
+
+/** The patience left for a slot after `waited` ms for its turn: one limit for
+ * both, but always a few minutes for the slot. */
+export const patienceLeft = (patience: number, waited: number) =>
+  Math.min(patience, Math.max(PATIENCE_MS.person, patience - waited));
+
 /** Runs the installed copy for this process, with this process's own Bun, and
  * resolves to whether it did as asked. Never throws and never waits for good:
  * the line must not stop all work. */
@@ -559,7 +588,9 @@ async function askFor(
   ask: Omit<Ask, 'pid'>,
   dir: string,
 ) {
-  const patience = patienceOf(ask);
+  if (what === 'turn') turnAsked = Date.now();
+  const waited = turnAsked === undefined ? 0 : Date.now() - turnAsked;
+  const patience = patienceLeft(patienceOf(ask), waited);
   const words = [
     ...[what, '--project', ask.project, '--job', ask.job],
     ...['--pid', String(process.pid), '--patience', String(patience)],
@@ -577,10 +608,13 @@ async function askFor(
         [join(dir, 'mac-slots.ts'), ...words],
         { env: bareEnv(dir), stdio: 'inherit' },
       );
-      const stuck = setTimeout(() => {
-        child.kill('SIGKILL');
-        done('no answer');
-      }, patience + GRACE_MS);
+      const stuck = setTimeout(
+        () => {
+          child.kill('SIGKILL');
+          done('no answer');
+        },
+        patience + (ask.person ? GRACE_MS.person : GRACE_MS.all),
+      );
       const end = (how: unknown) => {
         clearTimeout(stuck);
         done(how);

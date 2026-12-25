@@ -14,6 +14,8 @@ import {
   lost,
   mayStart,
   OLD_AFTER_MS,
+  PATIENCE_MS,
+  patienceLeft,
   program,
   type Running,
   readArgs,
@@ -159,6 +161,14 @@ test('the words after a command are read, and a wrong one is refused', () => {
   expect(() => readArgs(['--porject', 'a'])).toThrow();
 });
 
+test('waiting for a turn and then a slot has one limit', () => {
+  const all = PATIENCE_MS.all;
+  expect(patienceLeft(all, 0)).toBe(all);
+  expect(patienceLeft(all, 30 * 60_000)).toBe(60 * 60_000);
+  expect(patienceLeft(all, all)).toBe(PATIENCE_MS.person);
+  expect(patienceLeft(1_000, 0)).toBe(1_000);
+});
+
 describe('the program', () => {
   const fresh = () => {
     const dir = mkdtempSync(join(tmpdir(), 'mac-slots-test-'));
@@ -273,6 +283,24 @@ describe('the program', () => {
     expect(status(dir).recent.map((r) => r.project)).toEqual(['b']);
     job.kill('SIGTERM');
     await job.exited;
+  }, 30_000);
+
+  test("two jobs whose patience has run out don't start together", async () => {
+    const dir = fresh();
+    const job = run(dir, 'a', 'sleep', '60');
+    await until(() => running(dir).includes('a'));
+    const ask = ['--job', 'j', '--patience', '500', '--', 'sleep', '60'];
+    const late = ['b', 'c'].map((p) =>
+      start(dir, 'run', '--project', p, ...ask),
+    );
+    await until(() => running(dir).length === 2);
+    // Two more rounds of asking.
+    await Bun.sleep(5_000);
+    expect(running(dir)).toHaveLength(2);
+    expect(status(dir).waiting).toHaveLength(1);
+    expect(status(dir).limits).toEqual({ floor: 1, max: 1 });
+    for (const j of [job, ...late]) j.kill('SIGTERM');
+    await Promise.all([job, ...late].map((j) => j.exited));
   }, 30_000);
 
   test("the program sees none of the job's keys", async () => {
