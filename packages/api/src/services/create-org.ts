@@ -13,6 +13,7 @@ import {
 } from '@seawatts/stripe';
 import { eq } from 'drizzle-orm';
 import type Stripe from 'stripe';
+import { storedSubscriptionStatus } from './subscription-status';
 
 type Transaction = Parameters<Parameters<typeof authDb.transaction>[0]>[0];
 
@@ -181,7 +182,7 @@ async function autoSubscribeToFreePlan({
       .set({
         stripeCustomerId: customerId,
         stripeSubscriptionId: subscription.id,
-        stripeSubscriptionStatus: subscription.status,
+        stripeSubscriptionStatus: storedSubscriptionStatus(subscription.status),
         updatedAt: new Date(),
       })
       .where(eq(Orgs.id, orgId));

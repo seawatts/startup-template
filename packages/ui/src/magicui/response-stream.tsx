@@ -397,4 +397,4 @@ function ResponseStream({
   return <Container className={className}>{renderContent()}</Container>;
 }
 
-export { useTextStream, ResponseStream };
+export { ResponseStream, useTextStream };

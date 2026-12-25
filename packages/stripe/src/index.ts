@@ -370,12 +370,12 @@ export async function getFreePlanPriceId(): Promise<string> {
 // Export the type-safe constants for use in other modules
 export {
   BILLING_INTERVALS,
+  type BillingInterval,
   PLAN_TYPES,
+  type PlanType,
   PRICE_IDS,
   PRICE_LOOKUP_KEYS,
   PRODUCT_IDS,
-  type BillingInterval,
-  type PlanType,
   type PriceId,
   type PriceLookupKey,
   type ProductId,

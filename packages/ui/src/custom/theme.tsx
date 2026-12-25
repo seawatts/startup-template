@@ -61,6 +61,5 @@ function ThemeToggle({ mode = 'dropdown', className }: ThemeToggleProps) {
   );
 }
 
-export { ThemeToggle };
-
 export { ThemeProvider } from 'next-themes';
+export { ThemeToggle };

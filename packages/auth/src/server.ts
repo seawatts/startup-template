@@ -1,4 +1,3 @@
-import { expo } from '@better-auth/expo';
 import { betterAuth } from 'better-auth';
 import { lastLoginMethod, oAuthProxy, organization } from 'better-auth/plugins';
 import { env } from './env';
@@ -35,7 +34,6 @@ export const auth = betterAuth({
     oAuthProxy({
       productionURL: productionUrl,
     }),
-    expo(),
     lastLoginMethod({
       storeInDatabase: true,
     }),
@@ -62,14 +60,13 @@ export const auth = betterAuth({
     google: {
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
-      // NOTE: Commented out for now to get expo locally working. However, we might add this back later because it might be required for OAuth proxy to work - must match what's registered in Google Cloud Console
+      // Left to the OAuth proxy; set it only if Google Cloud Console needs it.
       // redirectURI: `${productionUrl}/api/auth/callback/google`,
     },
   },
 
-  // Trusted origins for CORS and deep linking
-  // The expo plugin checks if redirect location.startsWith(trustedOrigin)
-  // so we just need the scheme prefix without wildcards
+  // Trusted origins for CORS and the native app's deep links (scheme
+  // prefixes, matched with startsWith).
   trustedOrigins: [
     // Production app scheme
     'startuptemplate://',
@@ -79,10 +76,6 @@ export const auth = betterAuth({
 
     // Preview app scheme (different bundle ID)
     'startuptemplate-preview://',
-
-    // Expo Go development - MUST be included even in production
-    // because Expo Go on a device talks to the production server
-    'exp://',
 
     // Local development servers
     ...(process.env.NODE_ENV === 'development'

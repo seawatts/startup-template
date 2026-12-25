@@ -29,7 +29,5 @@ const Portal = ({ ...props }) => {
 Portal.displayName = 'Portal';
 
 export { Slot } from '@radix-ui/react-slot';
-
-export { Portal };
-
 export type { PortalProps };
+export { Portal };

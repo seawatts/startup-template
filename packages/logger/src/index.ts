@@ -33,9 +33,9 @@ export const info = (namespace: string) => defaultLogger.info(namespace);
 export const warn = (namespace: string) => defaultLogger.warn(namespace);
 export const error = (namespace: string) => defaultLogger.error(namespace);
 
+export type { LoggerProps } from './logger';
 // Export everything else
 export { Logger };
-export type { LoggerProps } from './logger';
 
 // Enable debug namespaces based on environment variable (similar to debug package)
 if (typeof process !== 'undefined') {

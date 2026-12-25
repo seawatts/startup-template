@@ -11,7 +11,7 @@
 - **Cross-Platform**: Generate code for web, mobile, desktop, and browser extensions
 
 ### 🚀 Production Ready
-- **6 Applications**: Web app, mobile (Expo), CLI, Chrome extension, VS Code extension, iOS
+- **4 Applications**: Web app, CLI, Chrome extension, iOS
 - **12 Shared Packages**: Database, API, UI, AI, analytics, payments, and more
 - **Modern Stack**: Next.js 15, React 19, oRPC, Drizzle ORM, Supabase
 - **Developer Experience**: Bun, Turborepo, Biome, comprehensive tooling
@@ -52,17 +52,14 @@ bun dev
 
 # Or start specific apps
 bun dev:next          # Web app only
-bun dev:vscode        # VS Code extension
 ```
 
 ## Architecture Overview
 
 ### Apps
-- **Web App** (`apps/web-app`): Next.js 15 with App Router
-- **Mobile** (`apps/expo`): React Native with Expo SDK 51
+- **Web App** (`apps/web-app`): Next.js 16 with App Router
 - **CLI** (`apps/cli`): Cross-platform command-line tool
 - **Chrome Extension** (`apps/chrome-extension`): Browser extension
-- **VS Code Extension** (`apps/vscode-extension`): Editor extension
 - **iOS** (`apps/ios`): Native iOS app
 
 ### Packages
@@ -185,13 +182,6 @@ bun ui-add
 ```bash
 # Deploy to Vercel
 vercel --prod
-```
-
-### Mobile (EAS)
-```bash
-cd apps/expo
-eas build --platform all
-eas submit --platform all
 ```
 
 ### CLI (NPM)
