@@ -8,7 +8,7 @@ A capability is not finished when its page works. One list, the operation catalo
 | OpenAPI 3.1 | `GET /api/v1/openapi.json` | `packages/api/src/openapi.ts` |
 | SDK | `createSdk()` in `packages/sdk` | the contract's input and output types: `sdk.<area>.<name>(input)` |
 | CLI | `<cli> api <id> --field value` | `apps/cli/src/lib/api-command/run.ts`, from the contract it is built with |
-| MCP server | `/api/mcp`, one tool per operation | `packages/api/src/mcp.ts` |
+| MCP server | `/api/mcp`, one tool per operation, on the official SDK (`@modelcontextprotocol/server`) | `packages/api/src/mcp.ts` |
 | Docs | `/docs/reference` | `apps/web-app/src/app/(marketing)/docs/reference/page.tsx` |
 
 The Links area (`packages/api/src/router/links.ts`) is the worked example: every procedure is in the catalog, so `links.list`, `links.create`, `links.setActive` and `links.delete` exist in the app, at `/api/v1/links.list`, in OpenAPI, as `sdk.links.list()`, as `<cli> api links.create`, and as MCP tools.
@@ -21,6 +21,10 @@ Every procedure in the app router is in exactly one of two places; `packages/api
 - `sessionOnly`: it stays in the signed-in app. Give the reason in a sentence. Typical reasons: it manages credentials, it opens a browser page, it is a form helper, it is a billing decision.
 
 Then call it once for real, not only from the page: `curl` it, or `<cli> api <id>`, against the running app. Say in the pull request which interfaces you called.
+
+## MCP
+
+`packages/api/src/mcp.ts` builds a stateless server on `@modelcontextprotocol/server` for each request: `tools/list` from the catalog, `tools/call` through the same `callOperation` as REST. A tool whose answer is an object carries the contract's output schema and returns `structuredContent`, so a client can check it; a list answers as text. `tests/mcp.test.ts` and `tests/contract.test.ts` connect with the official client.
 
 ## The contract package
 
