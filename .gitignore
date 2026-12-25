@@ -61,3 +61,6 @@ apps/cli/certificates
 # playwright
 test-results/
 playwright-report/
+
+# SWC plugin cache written by next build
+.swc/
