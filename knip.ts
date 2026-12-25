@@ -12,9 +12,8 @@ const config: KnipConfig = {
     'postcss',
     'tailwindcss',
     '@tailwindcss/postcss',
-    'picocolors',
-    '@clack/prompts',
-    'react-native-worklets',
+    // Types for the native module's React Native peer
+    '@types/react-native',
   ],
   ignoreExportsUsedInFile: true,
   ignoreWorkspaces: [
@@ -38,10 +37,6 @@ const config: KnipConfig = {
       project: ['**/*.ts?(x)'],
     },
     'packages/*': {
-      entry: ['**/*.ts?(x)'],
-      project: ['**/*.ts?(x)'],
-    },
-    'scripts/*': {
       entry: ['**/*.ts?(x)'],
       project: ['**/*.ts?(x)'],
     },

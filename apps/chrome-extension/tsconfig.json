@@ -1,6 +1,5 @@
 {
   "compilerOptions": {
-    "baseUrl": ".",
     "jsx": "preserve",
     "lib": ["es2022", "dom", "dom.iterable"],
     "paths": {

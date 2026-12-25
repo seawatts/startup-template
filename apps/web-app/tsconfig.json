@@ -1,6 +1,5 @@
 {
   "compilerOptions": {
-    "baseUrl": ".",
     "incremental": true,
     "paths": {
       "@seawatts/analytics/*": ["../../packages/analytics/src/*"],
