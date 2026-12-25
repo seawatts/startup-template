@@ -103,6 +103,8 @@ export type Verdict =
 
 /** Whether a worktree may go. */
 export function judge(input: {
+  /** A program is working in it. */
+  busy?: boolean;
   /** HEAD is already in origin/main. */
   inMain: boolean;
   /** Newest of the last commit and the index, epoch ms. */
@@ -115,6 +117,7 @@ export function judge(input: {
 }): Verdict {
   const { tree } = input;
   if (tree.locked) return { reason: 'locked', remove: false };
+  if (input.busy) return { reason: 'in use', remove: false };
   if (input.dirty) return { reason: 'has uncommitted changes', remove: false };
   if (input.pull?.state === 'open')
     return { reason: 'pull request open', remove: false };
@@ -240,6 +243,8 @@ export function checkoutLeftovers(
   now: number,
   /** A worktree nobody has touched for `KEEP.idleWorktree`. */
   idle: boolean,
+  /** A program is working in it, so what a dev server reads stays. */
+  busy = false,
 ): Leftover[] {
   const found: Leftover[] = [];
   const add = (what: string, paths: string[]) => {
@@ -271,6 +276,7 @@ export function checkoutLeftovers(
         ['playwright-report', 'test-results'].includes(name),
       ),
     );
+    if (busy) continue;
     add(
       'old web builds',
       oldEntries(workspace, KEEP.xcodeBuild, now, (name) => name === '.next'),
@@ -290,12 +296,47 @@ export function checkoutLeftovers(
   return found;
 }
 
+/** The folder whose existence means a run holds the lane (simulator-queue.ts). */
+const laneLock = (queue: string, lane: string) =>
+  join(queue, lane === '1' ? 'simulator.lock' : `simulator-${lane}.lock`);
+
+/**
+ * Does `work` while holding the lane, so no run can start in the middle of it.
+ * False, with nothing done, when a run has the lane.
+ */
+export function whileHolding(
+  queue: string,
+  lane: string,
+  work: () => void,
+): boolean {
+  const lock = laneLock(queue, lane);
+  mkdirSync(queue, { recursive: true });
+  try {
+    mkdirSync(lock);
+  } catch {
+    // Held, or left by a run that died: the next run clears that one up.
+    return false;
+  }
+  try {
+    writeFileSync(
+      join(lock, 'holder.json'),
+      JSON.stringify({
+        command: 'mac:cleanup',
+        cwd: process.cwd(),
+        pid: process.pid,
+        started: Date.now(),
+      }),
+    );
+    work();
+  } finally {
+    rmSync(lock, { force: true, recursive: true });
+  }
+  return true;
+}
+
 /** Whether the process that made a lane's lock still runs. */
 function laneHeld(queue: string, lane: string): boolean {
-  const lock = join(
-    queue,
-    lane === '1' ? 'simulator.lock' : `simulator-${lane}.lock`,
-  );
+  const lock = laneLock(queue, lane);
   if (!existsSync(lock)) return false;
   try {
     const { pid } = JSON.parse(
@@ -477,6 +518,41 @@ export function lastTouched(path: string, changed: string): number {
   return Math.max(committed, mtime(index), ...files);
 }
 
+/**
+ * Whether a program is working in a folder: a terminal, a dev server, a Claude
+ * session, or the TestFlight agent, whose checkout is in its launchd file.
+ * When the Mac won't say, everything counts as in use.
+ */
+export function inUse(path: string, working: string[], agents = ''): boolean {
+  return (
+    working.length === 0 ||
+    agents.includes(`${path}<`) ||
+    agents.includes(`${path}/`) ||
+    working.some((folder) => folder === path || folder.startsWith(`${path}/`))
+  );
+}
+
+function workingFolders(): string[] {
+  const run = spawnSync('lsof', ['-w', '-d', 'cwd', '-Fn'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 ** 2,
+  });
+  return (run.stdout ?? '')
+    .split('\n')
+    .filter((line) => line.startsWith('n/'))
+    .map((line) => line.slice(1));
+}
+
+/** This project's other launchd files. The cleanup's own names the main checkout. */
+function agentFiles(): string {
+  const dir = join(homedir(), 'Library/LaunchAgents');
+  if (!existsSync(dir)) return '';
+  return readdirSync(dir)
+    .filter((name) => name.startsWith('{{SLUG}}.') && name !== `${LABEL}.plist`)
+    .map((name) => readFileSync(join(dir, name), 'utf8'))
+    .join('\n');
+}
+
 const mainCheckout = () =>
   process.env.{{ENV}}_MAC_CHECKOUT ?? join(homedir(), '{{MAC_CHECKOUT}}');
 const stampFile = () =>
@@ -504,14 +580,25 @@ async function clean(dryRun: boolean) {
   git(checkout, ['fetch', '--quiet', 'origin']);
   const pulls = await pullStates();
   const kept: Record<string, number> = {};
-  const leftovers = checkoutLeftovers(checkout, now, false);
+  const working = workingFolders();
+  if (working.length === 0)
+    console.log('Could not see what runs, so every worktree counts as in use.');
+  const agents = agentFiles();
+  const leftovers = checkoutLeftovers(
+    checkout,
+    now,
+    false,
+    inUse(checkout, working, agents),
+  );
   for (const tree of parseWorktrees(
     git(checkout, ['worktree', 'list', '--porcelain']).out,
   )) {
     if (tree.path === checkout || !existsSync(tree.path)) continue;
     const changed = git(tree.path, ['status', '--porcelain']);
     const touched = lastTouched(tree.path, changed.out);
+    const busy = inUse(tree.path, working, agents);
     const verdict = judge({
+      busy,
       // A status git can't read counts as work to keep.
       dirty: !changed.ok || changed.out !== '',
       inMain: git(tree.path, [
@@ -547,35 +634,53 @@ async function clean(dryRun: boolean) {
     kept[reason] = (kept[reason] ?? 0) + 1;
     if (tree.locked) continue;
     leftovers.push(
-      ...checkoutLeftovers(tree.path, now, now - touched > KEEP.idleWorktree),
+      ...checkoutLeftovers(
+        tree.path,
+        now,
+        !busy && now - touched > KEEP.idleWorktree,
+        busy,
+      ),
     );
   }
   if (!dryRun) git(checkout, ['worktree', 'prune']);
 
   leftovers.push(...homeLeftovers(homedir(), tmpdir(), now));
+  const queue = join(homedir(), 'Library/Caches/{{SLUG}}-ios');
+  const inLane = (lane: string | undefined, work: () => void) => {
+    if (dryRun || !lane) work();
+    else if (!whileHolding(queue, lane, work))
+      console.log(`Lane ${lane} is in use; left for next time.`);
+  };
   for (const { path, what } of leftovers) {
-    const bytes = sizeOf(path);
-    console.log(`${verb} ${path} (${what}, ${gigabytes(bytes)})`);
-    if (!dryRun) rmSync(path, { force: true, recursive: true });
-    count(what, bytes);
+    const lanes = `${join(queue, 'lanes')}/`;
+    const lane = path.startsWith(lanes)
+      ? path.slice(lanes.length).split('/')[0]
+      : undefined;
+    inLane(lane, () => {
+      const bytes = sizeOf(path);
+      console.log(`${verb} ${path} (${what}, ${gigabytes(bytes)})`);
+      if (!dryRun) rmSync(path, { force: true, recursive: true });
+      count(what, bytes);
+    });
   }
   for (const clones of [false, true])
     for (const device of idleSimulators(simulators(clones), now, clones)) {
-      const bytes = device.dataPathSize ?? 0;
-      console.log(
-        `${verb} simulator ${device.name} (${device.udid}, ${gigabytes(bytes)})`,
-      );
-      if (!dryRun)
-        spawnSync(
-          'xcrun',
-          [
-            'simctl',
-            ...(clones ? ['--set', 'testing'] : []),
-            ...['delete', device.udid],
-          ],
-          { stdio: 'ignore' },
+      const lane = device.name.match(/{{APP}} queue (?:(\d+) )?/)?.[1] ?? '1';
+      inLane(lane, () => {
+        const bytes = device.dataPathSize ?? 0;
+        console.log(
+          `${verb} simulator ${device.name} (${device.udid}, ${gigabytes(bytes)})`,
         );
-      count('unused simulators', bytes);
+        const set = clones ? ['--set', 'testing'] : [];
+        if (
+          !dryRun &&
+          spawnSync('xcrun', ['simctl', ...set, 'delete', device.udid], {
+            stdio: 'ignore',
+          }).status !== 0
+        )
+          console.log('  simctl refused; left in place.');
+        else count('unused simulators', bytes);
+      });
     }
 
   const total = [...totals.values()].reduce((sum, { bytes }) => sum + bytes, 0);

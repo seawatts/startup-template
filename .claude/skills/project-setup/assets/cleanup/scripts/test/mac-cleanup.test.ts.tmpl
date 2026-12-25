@@ -2,6 +2,7 @@
 // worktrees go, only {{APP}}'s own leftovers do, and nothing a run is using.
 import { afterAll, expect, test } from 'bun:test';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -18,12 +19,14 @@ import {
   git,
   homeLeftovers,
   idleSimulators,
+  inUse,
   judge,
   KEEP_RECENT_MS,
   lastTouched,
   launchAgent,
   parseWorktrees,
   type Worktree,
+  whileHolding,
 } from '../mac-cleanup';
 
 const porcelain = `worktree /Users/x/{{SLUG}}
@@ -89,6 +92,7 @@ test('a clean, idle worktree of a merged branch goes', () => {
 
 test('anything a thread may still need stays', () => {
   expect(judge({ ...base, dirty: true }).remove).toBe(false);
+  expect(judge({ ...base, busy: true }).remove).toBe(false);
   expect(judge({ ...base, tree: { ...tree, locked: true } }).remove).toBe(
     false,
   );
@@ -192,6 +196,31 @@ test('a lane keeps its warm build, and everything while a run holds it', () => {
     `${queue}/lanes/3/apps/ios/build/DerivedData`,
     `${queue}/lanes/3/apps/ios/build/old.xcresult`,
   ]);
+});
+
+test('a folder a program works in is left alone', () => {
+  const working = ['/w/one/apps/web-app', '/w/two-more'];
+  expect(inUse('/w/one', working)).toBe(true);
+  expect(inUse('/w/two', working)).toBe(false);
+  expect(inUse('/w/two', working, '<string>/w/two</string>')).toBe(true);
+  // Nothing listed means the Mac wouldn't say.
+  expect(inUse('/w/two', [])).toBe(true);
+  folder('busy/.next', 30);
+  folder('busy/node_modules', 30);
+  const busy = join(home, 'busy');
+  expect(checkoutLeftovers(busy, now, false, true)).toEqual([]);
+  expect(checkoutLeftovers(busy, now, false)).toHaveLength(1);
+});
+
+test('no run can start in a lane while it is being cleaned', () => {
+  const queue = join(home, 'queue');
+  let ran = 0;
+  const free = whileHolding(queue, '2', () => {
+    ran++;
+    expect(whileHolding(queue, '2', () => ran++)).toBe(false);
+  });
+  expect([free, ran]).toEqual([true, 1]);
+  expect(existsSync(join(queue, 'simulator-2.lock'))).toBe(false);
 });
 
 test('looking at a worktree does not make it look used', () => {

@@ -28,6 +28,12 @@ Collect the flakes noted by the full regression, and any test a premerge had to 
 
 Start each run by checking that last week's fixes held.
 
+{{#CLEANUP}}
+### The Mac's disk
+
+On the Mac, read the end of `~/Library/Logs/{{SLUG}}-cleanup.log` and write the free space in the note. No cleanup in the last four days, or a line that says it couldn't look at something: fix that first, as one of the three pull requests. Much less free than last week: find what grew. If it is {{APP}}'s, add its rule to `scripts/mac-cleanup.ts`; if not, tell {{OWNER}} what and how big, and leave it alone. When this run can't reach the Mac, say so in the note.
+
+{{/CLEANUP}}
 ## 2. One turn
 
 Take the turn after the last one in the note. Measure, change, measure the same way again. If the first number shows nothing worth doing, record it and stop.

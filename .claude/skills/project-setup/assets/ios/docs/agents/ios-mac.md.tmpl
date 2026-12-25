@@ -65,4 +65,4 @@ A launchd agent on the Mac uploads `main` to internal TestFlight by itself (`scr
 
 ## Keeping the Mac clean
 
-`bun mac:cleanup` removes only {{APP}}'s leftovers: worktrees whose pull request merged or closed, dependencies of worktrees idle for a week, old builds, test results, archives, idle queue simulators and runner files. It never removes uncommitted work, a commit GitHub doesn't have, a lane in use or another project's files. `bun mac:cleanup install` runs it every three days; `--dry-run` says what it would remove, and `~/Library/Logs/{{SLUG}}-cleanup.log` says what it did.
+`bun mac:cleanup` removes only {{APP}}'s leftovers: worktrees whose pull request merged or closed, dependencies of worktrees idle for a week, old builds, test results, archives, idle queue simulators and runner files. It never removes uncommitted work, a commit GitHub doesn't have, a lane in use, a worktree a program is working in, or another project's files. `bun mac:cleanup install` runs it every three days; `--dry-run` says what it would remove, and `~/Library/Logs/{{SLUG}}-cleanup.log` says what it did.
