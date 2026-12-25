@@ -1,13 +1,13 @@
 # Every interface
 
-A capability is not finished when its page works. One list, the operation catalog in `packages/api/src/operations.ts`, decides what an API key can do, and every public interface is generated from it. Nothing is written per interface.
+A capability is not finished when its page works. One list, the operation catalog in `packages/api-contracts/src/operations.ts`, decides what an API key can do, and every public interface is generated from it. Nothing is written per interface.
 
 | Interface | Where | Built from the catalog by |
 | --- | --- | --- |
 | REST | `POST /api/v1/<id>` (a read with no input also answers GET) | `apps/web-app/src/app/api/v1/[[...operation]]/route.ts` |
 | OpenAPI 3.1 | `GET /api/v1/openapi.json` | `packages/api/src/openapi.ts` |
-| SDK | `createSdk()` in `packages/sdk` | types only: `sdk.<area>.<name>(input)` |
-| CLI | `<cli> api <id> --field value` | `apps/cli/src/lib/api-command/run.ts`, reading `GET /api/v1` |
+| SDK | `createSdk()` in `packages/sdk` | the contract's input and output types: `sdk.<area>.<name>(input)` |
+| CLI | `<cli> api <id> --field value` | `apps/cli/src/lib/api-command/run.ts`, from the contract it is built with |
 | MCP server | `/api/mcp`, one tool per operation | `packages/api/src/mcp.ts` |
 | Docs | `/docs/reference` | `apps/web-app/src/app/(marketing)/docs/reference/page.tsx` |
 
@@ -22,6 +22,22 @@ Every procedure in the app router is in exactly one of two places; `packages/api
 
 Then call it once for real, not only from the page: `curl` it, or `<cli> api <id>`, against the running app. Say in the pull request which interfaces you called.
 
+## The contract package
+
+`@seawatts/api-contracts` is the public API on its own, with no server code: `operations.ts` (ids, titles, access), `schemas.ts` (each operation's zod input and output), `contract.ts` (an oRPC contract of them) and `describe.ts` (the JSON Schema that REST, OpenAPI, MCP and the docs print). The SDK and the CLI depend on it alone, so they ship without the server.
+
+- A procedure's router imports its input schema from `schemas.ts`; `operations.test.ts` fails when they differ.
+- Every answer an API key gets is cut to the output schema (`publicOutput`), so a column added to a table never leaks through the public API. Add a field to the output schema to publish it. `tests/contract.test.ts` calls every operation against a real database and checks a secret column stays out.
+
+## Releases
+
+`released-operations.json` records a fingerprint of every operation's access, input and output at the last release. `bun sdk:check` (pre-push) fails when an operation changed and the version did not.
+
+- `bun sdk:version X.Y.Z` bumps the contract, the SDK and the CLI together, rewrites the record and adds a section to `docs/sdk-changelog.md`; edit that section into plain words for users.
+- A changed or removed operation needs a major version (a minor while the major is 0); an added one needs a minor.
+- Merging the bump publishes both packages to npm (`.github/workflows/sdk-publish.yml`, `scripts/sdk/publish.ts`), once the repository variable `SDK_PUBLISH` is `enabled` and the `NPM_TOKEN` secret is set. `bun scripts/sdk/publish.ts --dry-run` shows what would ship.
+- `bun run --cwd apps/cli build:binary` builds the CLI as one file with `bun build --compile`.
+
 ## Rules the catalog relies on
 
 - An operation's input is a zod object (or nothing). The MCP tool schema, the CLI's flags and the reference page's field list all come from it, so describe limits in the schema (`.min`, `.max`, `.default`) and not only in code.
@@ -33,4 +49,4 @@ Then call it once for real, not only from the page: `curl` it, or `<cli> api <id
 
 ## Not included yet
 
-Per-key permissions (every key can call the whole catalog), rate limits, and a published npm package for the SDK (it is a workspace package typed from the router). Add them when a product needs them; the catalog entry is where a permission or a limit would be declared.
+Per-key permissions (every key can call the whole catalog) and rate limits. Add them when a product needs them; the catalog entry is where a permission or a limit would be declared.

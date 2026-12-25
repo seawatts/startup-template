@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@seawatts/api": "workspace:*",
+    "@seawatts/api-contracts": "workspace:*",
     "@seawatts/id": "workspace:*",
     "@seawatts/logger": "workspace:*",
     "@seawatts/zustand": "workspace:*",
@@ -94,6 +95,7 @@
   },
   "scripts": {
     "build": "tsup",
+    "build:binary": "bun build --compile --minify src/cli.tsx --outfile dist/seawatts",
     "clean": "git clean -xdf .turbo node_modules dist bin/cli.js",
     "dev": "tsup --watch",
     "prepublishOnly": "bun run typecheck && bun run build && prepare-publish",
@@ -109,5 +111,5 @@
     "keytar"
   ],
   "type": "module",
-  "version": "0.12.21"
+  "version": "0.13.0"
 }

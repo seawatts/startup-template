@@ -1,0 +1,17 @@
+{
+  "operations": {
+    "apiKeyUsage.recent": "d1d9c763e8e2611c",
+    "apiKeyUsage.stats": "06a0bc627b247c1e",
+    "billing.getSubscriptionStatus": "5cf7f09999f218c3",
+    "links.create": "589fc39d7e2ef73f",
+    "links.delete": "3882e195d8d2ebde",
+    "links.get": "1aa825fb4d322976",
+    "links.list": "75ee20ff4a9ce7ec",
+    "links.setActive": "90722b6f8cd4aefd",
+    "org.current": "ee1299308652e582",
+    "org.updateName": "ad375f073f6521ed",
+    "orgMembers.all": "e5c5d0c1cd789afb",
+    "user.current": "7a462c8c2aaef99a"
+  },
+  "version": "0.13.0"
+}

@@ -1,0 +1,26 @@
+{
+  "dependencies": {
+    "@orpc/contract": "catalog:",
+    "zod": "catalog:"
+  },
+  "description": "The public API's contract: every operation with its input and output schema. The SDK, the CLI, REST, OpenAPI and MCP are generated from it.",
+  "devDependencies": {
+    "@seawatts/tsconfig": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "exports": {
+    "./*": "./src/*.ts",
+    "./released-operations.json": "./released-operations.json"
+  },
+  "license": "MIT",
+  "name": "@seawatts/api-contracts",
+  "private": true,
+  "scripts": {
+    "clean": "git clean -xdf .turbo node_modules dist",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit --emitDeclarationOnly false"
+  },
+  "type": "module",
+  "version": "0.13.0"
+}

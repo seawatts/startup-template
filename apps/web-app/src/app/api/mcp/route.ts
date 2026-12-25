@@ -1,9 +1,7 @@
 import { readApiKey, recordApiKeyUse } from '@seawatts/api/api-key-context';
 import { handleMcpRequest } from '@seawatts/api/mcp';
-import {
-  callOperation,
-  describeOperations,
-} from '@seawatts/api/operation-runtime';
+import { callOperation } from '@seawatts/api/operation-runtime';
+import { describeOperations } from '@seawatts/api-contracts/describe';
 import { after } from 'next/server';
 import { productName } from '~/server/product';
 

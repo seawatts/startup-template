@@ -1,45 +1,21 @@
 import { createRouterClient, ORPCError } from '@orpc/server';
-import { z } from 'zod';
+import { publicOutput } from '@seawatts/api-contracts/describe';
+import {
+  type OperationId,
+  operations,
+} from '@seawatts/api-contracts/operations';
 import { type ApiKeyPrincipal, apiKeyContext } from './api-key-context';
-import { type Operation, operations } from './operations';
 import { appRouter } from './root';
 
-// The catalog (operations.ts) joined to the procedures it names: the input
-// each operation takes, and a way to call it as an API key. REST, OpenAPI
-// and MCP are all built from these two functions.
+// Runs the public catalog (@seawatts/api-contracts) as an API key. Each
+// operation's input, output and JSON Schema live in the contract
+// (`describeOperations` there); this is the server half.
 
-type Procedure = { '~orpc': { inputSchema?: z.ZodType } };
 const at = (tree: unknown, path: string[]) =>
   path.reduce<unknown>(
     (node, key) => (node as Record<string, unknown> | undefined)?.[key],
     tree,
   );
-
-export type JsonSchema = Record<string, unknown>;
-export type DescribedOperation = Operation & { inputSchema: JsonSchema };
-
-const noInput: JsonSchema = {
-  additionalProperties: false,
-  properties: {},
-  type: 'object',
-};
-
-let described: DescribedOperation[] | undefined;
-export function describeOperations(): DescribedOperation[] {
-  described ??= operations.map((operation) => {
-    const procedure = at(appRouter, operation.id.split('.')) as
-      | Procedure
-      | undefined;
-    if (!procedure?.['~orpc'])
-      throw new Error(`Catalog operation ${operation.id} has no procedure`);
-    const schema = procedure['~orpc'].inputSchema;
-    const { $schema: _, ...inputSchema } = schema
-      ? (z.toJSONSchema(schema, { io: 'input' }) as JsonSchema)
-      : noInput;
-    return { ...operation, inputSchema };
-  });
-  return described;
-}
 
 export class OperationError extends Error {
   constructor(
@@ -68,7 +44,8 @@ export async function callOperation(
     input: unknown,
   ) => Promise<unknown>;
   try {
-    return await call(input ?? {});
+    // The answer is cut to the contract's output: only named fields leave.
+    return publicOutput(id as OperationId, await call(input ?? {}));
   } catch (error) {
     if (error instanceof ORPCError)
       throw new OperationError(error.code, error.status, error.message);

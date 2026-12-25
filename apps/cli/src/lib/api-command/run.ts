@@ -1,7 +1,8 @@
 // `<cli> api`: every public API operation from the terminal, with nothing
-// written per operation. The list and each operation's input come from the
-// server's catalog (`GET /api/v1`), so a new catalog entry is callable here
-// as soon as the server has it.
+// written per operation. The list and each operation's flags come from the
+// contract the CLI is built with (@seawatts/api-contracts), so listing and
+// `--help` work offline, and a new operation is a command in the next CLI
+// release (`bun sdk:version`).
 //
 //   <cli> api                         list the operations
 //   <cli> api org.current             run a read
@@ -19,6 +20,8 @@ type CatalogOperation = {
 };
 
 export type ApiCommandIo = {
+  /** The contract's operations; tests pass their own. */
+  operations?: CatalogOperation[];
   env: Record<string, string | undefined>;
   fetch: typeof fetch;
   out: (line: string) => void;
@@ -68,16 +71,9 @@ export async function runApiCommand(
     /\/$/,
     '',
   );
-  const catalog = await io.fetch(`${baseUrl}/api/v1`);
-  if (!catalog.ok) {
-    io.err(
-      `Could not read the API catalog from ${baseUrl} (${catalog.status})`,
-    );
-    return 1;
-  }
-  const { operations } = (await catalog.json()) as {
-    operations: CatalogOperation[];
-  };
+  const operations: CatalogOperation[] =
+    io.operations ??
+    (await import('@seawatts/api-contracts/describe')).describeOperations();
   const [id, ...flags] = args;
   if (!id || id === 'list' || id === '--help') {
     const width = Math.max(
