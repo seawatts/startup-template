@@ -11,6 +11,7 @@ Fill in the brackets, drop what doesn't apply, and give it to the owner to save 
 - Secrets live only in [Infisical]. Never print a value. Wrap the one command that needs keys in `scripts/agent-secrets.sh run --`.
 - Bun everywhere. Never paid runners.
 - iPhone builds and tests go only through the queue (`bun ios:*`). Never boot another simulator.
+- Every scheduled run ends with one short message in its thread: what it found or changed, then each thing [owner] has to decide or do, with a link and a recommendation, or "Nothing needs you." The coordinator posts it in the project chat after every run.
 - Replies are short and plain and lead with the result. Never a bare number: say what it is and link it.
 - Screenshots of changed screens in light and dark: iPhone, and web at desktop and 390px.
 - When these conflict with CLAUDE.md, say so and follow CLAUDE.md.

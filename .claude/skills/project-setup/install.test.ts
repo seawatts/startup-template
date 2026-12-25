@@ -139,3 +139,25 @@ test('blocks follow the installed parts, and GitHub expressions stay', () => {
     'a\nb, wakes.\n${{ vars.X }}\n',
   );
 });
+
+test('every scheduled run ends with a summary the owner reads in the project chat', () => {
+  const root = repository();
+  install(root, { ...setup, runner: 'github' }, ['release', 'schedules']);
+  const read = (path: string) => readFileSync(join(root, path), 'utf8');
+  const routines = read('docs/agents/routines.md');
+  expect(routines).toContain('## How a run ends');
+  const skills = [
+    ...new Set(
+      [...routines.matchAll(/\.claude\/skills\/[\w-]+\/SKILL\.md\)/g)].map(
+        (match) => match[0].slice(0, -1),
+      ),
+    ),
+  ];
+  expect(skills.length).toBeGreaterThanOrEqual(6);
+  for (const skill of skills) {
+    expect([skill, read(skill)]).toEqual([
+      skill,
+      expect.stringContaining('routines.md#how-a-run-ends'),
+    ]);
+  }
+});
