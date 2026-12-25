@@ -127,7 +127,10 @@ describe('extension sign-in', () => {
     const t = deps(async (url) => {
       const back = new URL(redirectUrl);
       back.searchParams.set('error', 'access_denied');
-      back.searchParams.set('state', new URL(url).searchParams.get('state')!);
+      back.searchParams.set(
+        'state',
+        new URL(url).searchParams.get('state') ?? '',
+      );
       return back.href;
     });
     expect(await signIn(t.deps)).toBe(false);
