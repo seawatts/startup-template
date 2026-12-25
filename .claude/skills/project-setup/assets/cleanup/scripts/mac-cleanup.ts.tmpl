@@ -64,6 +64,10 @@ export const KEEP = {
   xcodeBuild: 7 * DAY_MS,
 };
 
+/** Past these a run's leftovers are stale even when it is used every day. */
+const LANE_BUILD_BYTES = 10 * 1024 ** 3;
+const SIMULATOR_BYTES = 4 * 1024 ** 3;
+
 export type Worktree = {
   branch: string | null;
   head: string;
@@ -220,6 +224,35 @@ function oldEntries(
     .filter((path) => now - age(path) > ageMs);
 }
 
+/**
+ * What Xcode wrote to a path, whatever it was named: `-resultBundlePath` and
+ * `-derivedDataPath` take any name.
+ */
+export function xcodeOutput(path: string): 'build' | 'results' | null {
+  if (path.endsWith('.xcresult')) return 'results';
+  if (basename(path) === 'DerivedData') return 'build';
+  if (!existsSync(path) || !statSync(path).isDirectory()) return null;
+  const inside = readdirSync(path);
+  if (!inside.some((name) => name.toLowerCase() === 'info.plist')) return null;
+  if (inside.includes('Data')) return 'results';
+  return inside.includes('Build') ? 'build' : null;
+}
+
+/** When anything in a folder's top level was last written. */
+const lastWritten = (path: string) =>
+  Math.max(
+    mtime(path),
+    ...readdirSync(path).map((name) => mtime(join(path, name))),
+  );
+
+/** An upload's working folder: only the app inside says whose it is. */
+const holdsOurApp = (path: string) =>
+  (
+    spawnSync('find', [path, '-maxdepth', '4', '-name', '{{APP}}.ipa'], {
+      encoding: 'utf8',
+    }).stdout ?? ''
+  ).trim() !== '';
+
 const folders = (dir: string) =>
   existsSync(dir)
     ? readdirSync(dir, { withFileTypes: true })
@@ -257,13 +290,18 @@ export function checkoutLeftovers(
       build,
       KEEP.worktreeBuild,
       now,
-      (name) => name === 'DerivedData',
+      (name) => xcodeOutput(join(build, name)) === 'build',
       lastBuilt,
     ),
   );
   add(
     'test results',
-    oldEntries(build, KEEP.results, now, (name) => name.endsWith('.xcresult')),
+    oldEntries(
+      build,
+      KEEP.results,
+      now,
+      (name) => xcodeOutput(join(build, name)) === 'results',
+    ),
   );
   add(
     'test results',
@@ -279,7 +317,13 @@ export function checkoutLeftovers(
     if (busy) continue;
     add(
       'old web builds',
-      oldEntries(workspace, KEEP.xcodeBuild, now, (name) => name === '.next'),
+      oldEntries(
+        workspace,
+        KEEP.xcodeBuild,
+        now,
+        (name) => name === '.next',
+        lastWritten,
+      ),
     );
     add(
       'old web builds',
@@ -372,6 +416,8 @@ export function homeLeftovers(
       (name) => name === 'DerivedData',
       lastBuilt,
     );
+    if (stale.length === 0 && sizeOf(derived) > LANE_BUILD_BYTES)
+      stale.push(derived);
     add('old iPhone builds', stale);
     add(
       'test results',
@@ -411,8 +457,10 @@ export function homeLeftovers(
   )) {
     add('runner leftovers', [
       ...oldEntries(join(runner, '_work', '_temp'), KEEP.temporary, now),
-      ...oldEntries(join(runner, '_diag'), KEEP.reports, now, (name) =>
-        name.endsWith('.log'),
+      ...['', 'pages', 'blocks'].flatMap((folder) =>
+        oldEntries(join(runner, '_diag', folder), KEEP.reports, now, (name) =>
+          name.endsWith('.log'),
+        ),
       ),
     ]);
     // An update leaves the version before it behind.
@@ -433,6 +481,9 @@ export function homeLeftovers(
     }
   }
   add('temporary files', [
+    ...oldEntries(temporary, KEEP.temporary, now, (name) =>
+      name.startsWith('XcodeDistPipeline.'),
+    ).filter(holdsOurApp),
     ...oldEntries(temporary, KEEP.temporary, now, (name) =>
       name.startsWith('{{SLUG}}-audit-'),
     ),
@@ -475,6 +526,21 @@ export function idleSimulators(
     const idle = now - Date.parse(device.lastUsedAt);
     return idle > (clones ? DAY_MS : KEEP.simulator);
   });
+}
+
+/** Queue simulators in use but grown: emptied, since each test leaves some. */
+export function grownSimulators(
+  devices: Simulator[],
+  now: number,
+): Simulator[] {
+  const idle = new Set(idleSimulators(devices, now));
+  return devices.filter(
+    (device) =>
+      device.name.startsWith('{{APP}} queue ') &&
+      device.state === 'Shutdown' &&
+      (device.dataPathSize ?? 0) > SIMULATOR_BYTES &&
+      !idle.has(device),
+  );
 }
 
 function simulators(clones: boolean): Simulator[] {
@@ -663,18 +729,32 @@ async function clean(dryRun: boolean) {
       count(what, bytes);
     });
   }
-  for (const clones of [false, true])
-    for (const device of idleSimulators(simulators(clones), now, clones)) {
+  const removable = [false, true].flatMap((clones) => {
+    const devices = simulators(clones);
+    return [
+      ...idleSimulators(devices, now, clones).map((device) => ({
+        clones,
+        device,
+        what: 'delete',
+      })),
+      ...(clones ? [] : grownSimulators(devices, now)).map((device) => ({
+        clones,
+        device,
+        what: 'erase',
+      })),
+    ];
+  });
+  for (const { clones, device, what } of removable) {
       const lane = device.name.match(/{{APP}} queue (?:(\d+) )?/)?.[1] ?? '1';
       inLane(lane, () => {
         const bytes = device.dataPathSize ?? 0;
         console.log(
-          `${verb} simulator ${device.name} (${device.udid}, ${gigabytes(bytes)})`,
+          `${dryRun ? 'Would ' : ''}${what} simulator ${device.name} (${device.udid}, ${gigabytes(bytes)})`,
         );
         const set = clones ? ['--set', 'testing'] : [];
         if (
           !dryRun &&
-          spawnSync('xcrun', ['simctl', ...set, 'delete', device.udid], {
+          spawnSync('xcrun', ['simctl', ...set, what, device.udid], {
             stdio: 'ignore',
           }).status !== 0
         )

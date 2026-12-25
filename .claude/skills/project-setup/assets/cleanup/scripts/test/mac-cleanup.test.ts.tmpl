@@ -17,6 +17,7 @@ import {
   due,
   EVERY_DAYS,
   git,
+  grownSimulators,
   homeLeftovers,
   idleSimulators,
   inUse,
@@ -27,6 +28,7 @@ import {
   parseWorktrees,
   type Worktree,
   whileHolding,
+  xcodeOutput,
 } from '../mac-cleanup';
 
 const porcelain = `worktree /Users/x/{{SLUG}}
@@ -210,6 +212,50 @@ test('a folder a program works in is left alone', () => {
   const busy = join(home, 'busy');
   expect(checkoutLeftovers(busy, now, false, true)).toEqual([]);
   expect(checkoutLeftovers(busy, now, false)).toHaveLength(1);
+});
+
+test("Xcode's output is known by what is in it, not its name", () => {
+  const holding = (name: string, ...inside: string[]) => {
+    const path = folder(`shapes/${name}`, 5);
+    for (const each of inside) writeFileSync(join(path, each), '');
+    return xcodeOutput(path);
+  };
+  expect(holding('results6', 'Info.plist', 'Data')).toBe('results');
+  expect(holding('dd', 'info.plist', 'Build')).toBe('build');
+  expect(holding('shots', 'home.png')).toBeNull();
+  // An upload's folder names no project; the app inside does.
+  const uploads = folder('uploads', 0);
+  for (const app of ['{{APP}}', 'Other']) {
+    const path = folder(`uploads/XcodeDistPipeline.${app}`, 3);
+    writeFileSync(join(path, `${app}.ipa`), '');
+    const at = new Date(now - 3 * DAY);
+    utimesSync(path, at, at);
+  }
+  expect(
+    homeLeftovers(join(home, 'nobody'), uploads, now).map(({ path }) => path),
+  ).toEqual([join(uploads, 'XcodeDistPipeline.{{APP}}')]);
+});
+
+test('a queue simulator that grew too big is emptied, not deleted', () => {
+  const device = (name: string, gigabytes: number, state = 'Shutdown') => ({
+    dataPathSize: gigabytes * 1024 ** 3,
+    lastUsedAt: new Date(now - DAY).toISOString(),
+    name,
+    state,
+    udid: name,
+  });
+  const big = device('{{APP}} queue iPhone 17', 5);
+  expect(
+    grownSimulators(
+      [
+        big,
+        device('{{APP}} queue 2 iPhone 17', 2),
+        device('{{APP}} queue 3 iPhone 17', 5, 'Booted'),
+        device('iPhone 17', 50),
+      ],
+      now,
+    ),
+  ).toEqual([big]);
 });
 
 test('no run can start in a lane while it is being cleaned', () => {
