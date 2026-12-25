@@ -1,0 +1,34 @@
+{
+  "dependencies": {
+    "@seawatts/analytics": "workspace:*",
+    "@seawatts/api": "workspace:*",
+    "@seawatts/auth": "workspace:*",
+    "@seawatts/stripe": "workspace:*",
+    "@seawatts/ui": "workspace:*",
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-router": "1.172.1",
+    "@tanstack/react-start": "1.170.3",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@seawatts/tsconfig": "workspace:*",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "6.4.0",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "8.4.6"
+  },
+  "name": "@seawatts/web-tanstack",
+  "private": true,
+  "scripts": {
+    "build": "bun --bun vite build",
+    "dev": "bun --bun vite dev --port 3200",
+    "start": "bun server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}

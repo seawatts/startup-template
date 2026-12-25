@@ -1,0 +1,4 @@
+@import '@seawatts/ui/globals.css';
+
+/* The shared pages live in the Next app's source; scan it explicitly. */
+@source '../../web-app/src';

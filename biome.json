@@ -27,6 +27,7 @@
       "!node_modules",
       "!**/node_modules",
       "!**/.next",
+      "!**/routeTree.gen.ts",
       "!**/.react-email",
       "!**/baml_client",
       "!**/.turbo",
