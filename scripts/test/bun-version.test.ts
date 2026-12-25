@@ -11,7 +11,7 @@ const pinned = manifest.packageManager?.match(/^bun@(\d+\.\d+\.\d+)$/)?.[1];
 
 const folders = ['.github', 'tooling', 'docs', 'scripts', 'apps', 'packages'];
 const files = new Bun.Glob('**/*.{yml,yaml,md,mdx,sh,json,toml}');
-const skipped = /(^|\/)(node_modules|\.next|\.turbo|dist|build|coverage)\//;
+const skipped = /(^|\/)(node_modules|\.output|\.turbo|dist|build|coverage)\//;
 
 async function scannedFiles(): Promise<string[]> {
   const paths = ['README.md', 'CLAUDE.md', 'package.json'];

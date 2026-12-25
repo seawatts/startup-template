@@ -53,7 +53,7 @@ The example: `apiKeys.create` and `apiKeys.update` publish `apiKey.expirySet`; i
 ## Running it
 
 - Workflows live in `packages/api/src/workflows`, shared by both hosts. Workflow functions only orchestrate (steps, `sleep`); everything with I/O is a step. Keep a workflow's file and name: they are its id, and a sleeping chain hands over to the next run by that id.
-- Each host calls `wireWorkflows()` (`workflows/wire.ts`) at start: the web app from `instrumentation.ts`, where `withWorkflow` in `next.config.ts` compiles the workflows; the API server from `main.ts`, where `bun run build` (`workflow build`) makes the bundle ([server.md](server.md)). The proxy matcher skips `/.well-known/workflow/`.
+- Each host calls `wireWorkflows()` (`workflows/wire.ts`) at start: the web app from `src/server/start.ts`, where `workflow()` in `vite.config.ts` compiles the workflows; the API server from `main.ts`, where `bun run build` (`workflow build`) makes the bundle ([server.md](server.md)).
 - On Vercel runs show under the project's Workflows tab. Elsewhere they are files under `.workflow-data` in development, or rows in Postgres with `WORKFLOW_TARGET_WORLD=@workflow/world-postgres` (the API server).
 - Tests: `packages/db/tests/unit/read-only.test.ts`, `packages/api/tests/events.test.ts` (database parts need `TEST_POSTGRES_URL`). After changing a workflow, run the built app, make the save and watch the run finish.
 

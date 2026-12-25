@@ -1,41 +1,16 @@
-# SeaWatts Web App
+# Web app
 
-This is the main web application for the SeaWatts startup template, built with Next.js 15 and the App Router.
-
-## Features
-
-- **Next.js 15** with App Router
-- **React 19** with latest features
-- **TypeScript** for type safety
-- **Tailwind CSS** for styling
-- **shadcn/ui** components
-- **oRPC** for type-safe APIs
-- **Clerk** for authentication
-- **Supabase** for database
-- **PostHog** for analytics
-
-## Development
+One TanStack Start app: marketing, docs and blog at `/`, the product at `/app`, and the API at `/api`, all served by one Nitro server (a Vercel function on Vercel, a Bun server anywhere else).
 
 ```bash
-# Start the development server
-bun dev:next
-
-# Or from the web-app directory
-cd apps/web-app
-bun dev
+bun dev:web                         # from the repository root
+bun run build && bun run start      # the built app, in this folder
+bun run check:build                 # the built app answers from its own files alone
 ```
 
-## Deployment
+- `src/routes`: one file per page; the folder is the address. `routeTree.gen.ts` is generated.
+- `src/components/app`, `src/components/marketing`: what the pages show.
+- `src/server`: the API entry, server start and error reports.
+- `content`: blog posts. `src/images`: pictures, resized by the build.
 
-Deploy to Vercel:
-
-```bash
-vercel --prod
-```
-
-## Learn More
-
-- [Next.js Documentation](https://nextjs.org/docs)
-- [oRPC Documentation](https://orpc.unnoq.com)
-- [shadcn/ui Components](https://ui.shadcn.com)
-- [Clerk Authentication](https://clerk.com/docs)
+How it is put together: [docs/agents/web-app.md](../../docs/agents/web-app.md).

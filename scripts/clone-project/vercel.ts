@@ -59,7 +59,7 @@ export async function createVercelProject(
     projectName,
     gitRepo,
     teamId,
-    framework = 'nextjs',
+    framework = 'nitro',
     rootDirectory = 'apps/web-app',
   } = options;
 

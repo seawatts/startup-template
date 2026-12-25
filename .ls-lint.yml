@@ -14,7 +14,7 @@ ls:
   .scss: kebab-case
   .sql: kebab-case | snake_case
   .sh: kebab-case
-  # Directories need regex to handle dotdirs, @scoped, node_modules, Next.js routes, etc.
+  # Directories need regex to handle dotdirs, @scoped, node_modules, route folders, etc.
   .dir: regex:^([a-z0-9][a-z0-9._]*(-[a-z0-9._]+)*|_[a-z][a-z0-9-]*|_next|\[[a-z0-9-]+\]|\([a-z0-9-]+\)|\[\[\.{3}[a-z0-9-]+\]\]|node_modules|\.[a-z][a-z0-9._-]*|@[a-z][a-zA-Z0-9-]*|__[a-z0-9_]+__|[A-Z][a-zA-Z0-9]*|[a-zA-Z0-9_-]+)$
 
   # React components in projects/web - allow PascalCase for component files, camelCase for hooks
@@ -35,7 +35,8 @@ ignore:
   - .pnpm-store
   # Build outputs
   - dist
-  - .next
+  - .output
+  - .nitro
   - out
   - build
   - target

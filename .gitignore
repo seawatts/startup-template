@@ -10,10 +10,9 @@ coverage
 
 .tmp
 
-# next.js
+# next.js and its compiler, left from before the move to TanStack Start
 .next/
-out/
-next-env.d.ts
+.swc/
 
 # nitro
 .nitro/
@@ -62,5 +61,3 @@ apps/cli/certificates
 test-results/
 playwright-report/
 
-# SWC plugin cache written by next build
-.swc/

@@ -6,7 +6,7 @@ This is a consistency choice, not a speed one: one runtime, one test runner and 
 
 ## Runtime
 
-- The web app runs on Bun: `apps/web-app/vercel.json` sets `bunVersion`, and its `dev`, `build` and `start` scripts run Next.js with `bun --bun`, so local runs match production. Without `--bun`, `next` starts under Node whatever launched it.
+- The web app runs on Bun: its `dev`, `build` and `start` scripts run Vite and the built server with Bun, and `bunVersion` in `apps/web-app/vercel.json` puts the Vercel functions on it.
 - No `engines.node` in a `package.json` the host reads: it can take precedence over `bunVersion` and put the functions back on Node.
 - Scripts run with `bun path/to/script.ts`. No `tsx`, `ts-node` or `node` in a script line.
 - Tests are `bun test`. Browser tests stay on Playwright ([tests.md](tests.md)).
@@ -33,7 +33,7 @@ These are for scripts, tests, tools and standalone servers. Code that runs insid
 
 Use a `node:*` module or a Node-only package only where Bun has no equivalent or a framework requires it, and say why in a comment next to the import. `AsyncLocalStorage` from `node:async_hooks` is one of those: Bun has no primitive of its own for it.
 
-Move one area at a time and measure before and after. One benchmark pass is not evidence: run it twice and compare the runs with each other before comparing before with after. Cloud sessions export `BUN_OPTIONS=--smol`, which trades speed for memory, so unset it for a server you are timing (`env -u BUN_OPTIONS bun --bun next start`).
+Move one area at a time and measure before and after. One benchmark pass is not evidence: run it twice and compare the runs with each other before comparing before with after. Cloud sessions export `BUN_OPTIONS=--smol`, which trades speed for memory, so unset it for a server you are timing (`env -u BUN_OPTIONS bun run start`).
 
 ## Postgres
 
@@ -51,22 +51,22 @@ The database client is postgres.js with the patch in `patches/` ([database.md](d
 
 ## Changing the hosted runtime
 
-Local suites cannot prove a runtime switch on the host. `next start` and the tests see all of `node_modules`; a deployed function has only its traced files, and the trace follows Node's module resolution. A package can load everywhere locally, in a local `vercel build` too, and be missing in production on another runtime while the health route stays green.
+Local suites cannot prove a runtime switch on the host. The tests see all of `node_modules`; a deployed function has only the files its build put beside it. A package can load everywhere locally and be missing in production while the health route stays green.
 
-- `bun run check:trace` (in `apps/web-app`, after a build) links each function's traced files (routes, pages, the proxy and instrumentation) into an empty folder, starts the runtime there and loads the function's external packages and its entry file. It runs at the end of every build, so a function that cannot load fails the deployment before it goes live. `TRACE_RUNTIME=node` runs the same check on Node. Each external package is loaded the way its chunk asks for it (`import()` or `require()`).
-- A package with a `bun` export condition (Stripe has one) has a separate build for Bun, and the trace, which resolves as Node does, leaves that build out. The template bundles Stripe and jose, so nothing is missing today. If you mark such a package external (`serverExternalPackages`), `check:trace` fails on Bun and passes on Node; name the files of the Bun build in `outputFileTracingIncludes`, for Stripe `'/**': ['../../node_modules/stripe/{esm,cjs}/**/*.{js,json}']`. Both halves were run on a real build.
-- `bun check:deploy <url>` after a deploy sends one request to every kind of function: plain route, auth, Stripe webhook, cron, oRPC, REST, MCP, a database read, static and rendered pages, the proxy redirect, and a page that loads an external package. Each expects the answer a caller with no credentials gets, so it signs in to nothing and writes nothing. Add a probe when you add a kind of function. The workflow routes take only signed queue calls and have no probe; `check:trace` loads them.
+- `bun run check:build` (in `apps/web-app`, after a build) copies the built app to an empty folder, starts it there and asks every kind of address. It runs at the end of every build, so an app that cannot load fails the deployment before it goes live. For a Vercel build it starts the function's own entry file.
+- A package with a `bun` export condition (Stripe has one) has a separate build for Bun. The bundle holds the code itself, so nothing is looked up at run time; a package kept external would bring that question back.
+- `bun check:deploy <url>` after a deploy sends one request to every kind of function: plain route, auth, Stripe webhook, cron, oRPC, REST, MCP, a database read, static and rendered pages, the signed-out redirect, the sitemap and a page that does not exist. Each expects the answer a caller with no credentials gets, so it signs in to nothing and writes nothing. Add a probe when you add a kind of function. The workflow routes take only signed queue calls and have no probe; run one workflow after changing them ([events.md](events.md#running-it)).
 - Verify a release from `bun check:deploy` and the app's own telemetry: server events, the dependency heartbeat and reported exceptions ([observability.md](observability.md)). The host's runtime logs show a Bun function's output too (tagged with the Bun version), but a quiet log only means no traffic, not a clean release.
 - Expect a cold first request of 3 to 6 s and warm ones of 0.1 to 0.4 s on the Bun runtime; that was measured on another production app, not on this template.
-- Roll back in one step: delete `bunVersion` from `apps/web-app/vercel.json` and merge, which puts the functions back on Node and leaves Bun as package manager, test runner and script runner. Revert main at once and do not rely on the host's rollback alone: a rolled-back build may skip crons while the schema is ahead.
+- Roll back in one step: set `vercel: { functions: { runtime: 'nodejs24.x' } }` in the `nitro()` options of `apps/web-app/vite.config.ts` and merge, which puts the functions back on Node and leaves Bun as package manager, test runner and script runner. Revert main at once and do not rely on the host's rollback alone: a rolled-back build may skip crons while the schema is ahead.
 
 Promotion gates, rollback and dependency bumps are in [releases.md](releases.md).
 
 ## Runtime gotchas
 
 - Stripe's sync `webhooks.constructEvent` throws on Bun (it has only the async Web Crypto there). Use `constructEventAsync`; `constructWebhookEvent` in `packages/stripe` does, and `packages/stripe/tests/webhook.test.ts` checks it.
-- A Node preload (`NODE_OPTIONS=--import ./x`) is `--preload ./x` on Bun, or `preload` in `bunfig.toml`. Bun ignores `--preload` when it is given a package bin name, so pass the file path: `bun --bun --preload ./x.ts node_modules/next/dist/bin/next start`, not `… next start`. The template's scripts preload nothing today.
-- Build and start Next.js with `bun --bun`, or it runs under Node.
+- A Node preload (`NODE_OPTIONS=--import ./x`) is `--preload ./x` on Bun, or `preload` in `bunfig.toml`. Bun ignores `--preload` when it is given a package bin name, so pass the file path: `bun --preload ./x.ts .output/server/index.mjs`. The template's scripts preload nothing today.
+- A package's bin file starts under Node whatever launched it, unless it is run with `bun --bun` (the web app's `vite` scripts are).
 - The CLI (`apps/cli`) is published for people's own Node, so its `node` shebang stays.
 
 ## Not moved yet

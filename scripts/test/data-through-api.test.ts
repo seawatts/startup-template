@@ -5,12 +5,12 @@ import { expect, test } from 'bun:test';
 // server all get it from one contract (docs/agents/api.md). Two things would
 // route around that, and this test refuses both:
 //
-// 1. A server action (`'use server'`). It is a second, private API that no
-//    other interface can call, with its own auth and error handling.
-// 2. A page, layout or template that reads data on the server. Pages are a
-//    static frame; their parts read through oRPC with React Query on the
-//    client. A server file may read the session to redirect or 404, nothing
-//    more.
+// 1. A server function (`createServerFn`) or server action. It is a second,
+//    private API that no other interface can call, with its own auth and
+//    error handling.
+// 2. A route file that reads data. Pages are a static frame; their parts
+//    read through oRPC with React Query on the client. A loader may read the
+//    session to redirect or 404, nothing more.
 
 const root = `${import.meta.dir}/../..`;
 
@@ -21,42 +21,42 @@ async function files(pattern: string) {
   return found;
 }
 
-test('no server actions', async () => {
+// Who is asking (to redirect or 404), and the static API reference, which is
+// built from the catalog's own description.
+const mayHaveServerFunctions = new Set([
+  'apps/web-app/src/lib/marketing/api-reference.ts',
+  'apps/web-app/src/lib/session.ts',
+]);
+
+test('no server functions or server actions', async () => {
   const offenders: string[] = [];
   for (const path of await files('{apps,packages}/*/src/**/*.{ts,tsx}')) {
+    if (mayHaveServerFunctions.has(path)) continue;
     const text = await Bun.file(`${root}/${path}`).text();
-    if (/^\s*['"]use server['"]/m.test(text)) offenders.push(path);
+    if (/^\s*['"]use server['"]|\bcreateServerFn\b/m.test(text))
+      offenders.push(path);
   }
   // Move each into a procedure in packages/api/src/router and call it with
   // useMutation(api.<area>.<name>.mutationOptions()).
   expect(offenders).toEqual([]);
 });
 
-// What a server page, layout or template may import from our packages: the
-// session reader (to redirect), the operator check (to 404) and the catalog's
-// own description, which the static API reference page is built from.
-const allowedOnServer = new Set([
-  '@seawatts/auth/session-reader',
-  '@seawatts/api/operator/access',
-  '@seawatts/api/operation-runtime',
-  '@seawatts/api/operations',
-]);
 const dataModules =
-  /from ['"](@seawatts\/db\/[^'"]+|@seawatts\/api\/(?!react\/)[^'"]+|@seawatts\/auth\/server|@seawatts\/stripe(?:\/[^'"]+)?)['"]/g;
+  /(?:from |import\()\s*['"](@seawatts\/db\/[^'"]+|@seawatts\/api\/(?!react\/)[^'"]+|@seawatts\/auth\/(?:server|session-reader)|@seawatts\/stripe(?:\/[^'"]+)?)['"]/g;
 
-test('pages, layouts and templates read no data on the server', async () => {
+test('route files read no data', async () => {
   const offenders: string[] = [];
-  for (const path of await files(
-    'apps/web-app/src/app/**/{page,layout,template,default,loading}.tsx',
-  )) {
+  const routes = await files('apps/web-app/src/routes/**/*.{ts,tsx}');
+  expect(routes.length).toBeGreaterThan(20);
+  for (const path of routes) {
     const text = await Bun.file(`${root}/${path}`).text();
-    if (/^\s*['"]use client['"]/m.test(text)) continue;
     for (const [, module] of text.matchAll(dataModules))
-      if (module && !allowedOnServer.has(module))
-        offenders.push(`${path} imports ${module}`);
-    if (/prefetchQuery|HydrationBoundary|createCaller/.test(text))
+      offenders.push(`${path} imports ${module}`);
+    if (
+      /prefetchQuery|ensureQueryData|HydrationBoundary|createCaller/.test(text)
+    )
       offenders.push(`${path} prefetches on the server`);
   }
-  // Read it in a client component with useQuery(api.<area>.<name>.queryOptions()).
+  // Read it in a component with useQuery(api.<area>.<name>.queryOptions()).
   expect(offenders).toEqual([]);
 });

@@ -20,10 +20,11 @@ Put a test in the suite its behavior needs, and check for existing coverage befo
 
 They run against an app that is already running, on the same database:
 
-1. `bun run build` then `bun run start` in `apps/web-app` (or `bun dev:next`).
+1. `bun run build` then `bun run start` in `apps/web-app` (or `bun dev:web`).
 2. `E2E_BASE_URL=http://localhost:3000 bun test:e2e`, with `POSTGRES_URL` and `BETTER_AUTH_SECRET` set to the app's values.
 
 - `e2e/fixtures.ts` gives each test its own signed-in person, organization and first API key, written straight to the database with a signed session cookie. No sign-in form, no shared account, and the rows are removed afterwards.
+- `pages.e2e.ts` opens every page and checks that it answers, starts without an error and does not scroll sideways: add a new page to its list.
 - Every test runs in two projects, `desktop` (1280px) and `phone` (390px). For a changed screen assert the content, and that nothing scrolls sideways.
 - Wait for what a person would see (`expect(locator).toBeVisible()`), never `networkidle`: analytics keeps the network busy.
 - Files end in `.e2e.ts` so `bun test` leaves them alone. Playwright stays at the version in `apps/web-app/package.json`.
@@ -42,6 +43,6 @@ They run against an app that is already running, on the same database:
 
 - `SPEED_RTT` (default 60 ms), `SPEED_LOADS` (default 5), `SPEED_CPU` (4 is about a mid-range phone), `SPEED_BUDGET` (fail above this many ms; unset reports only).
 - Start the built app with `STATEMENT_COUNTS=enabled` and each request also lists its server time, statements and transactions, with a total per screen; `SPEED_SERVER_BUDGET=100` fails a screen whose server time is over the budget.
-- It is a measurement, not a check: it runs only with `SPEED=enabled`. Run it before and after a change to a screen or its reads, on a built app (`next start`, never dev), and put both tables in the pull request.
+- It is a measurement, not a check: it runs only with `SPEED=enabled`. Run it before and after a change to a screen or its reads, on a built app (`bun run start`, never dev), and put both tables in the pull request.
 - Add a screen to `screens` with the feature that adds it: its path and the selector that means "content shown" (a row, not a skeleton).
 - Read the request list as well as the number: the same request twice, a read sent late, or a chain of reads each waiting on the last is the thing to fix ([speed.md](speed.md)).

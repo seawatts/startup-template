@@ -1,7 +1,6 @@
 'use client';
 
-import type { LinkProps } from 'next/link';
-import NextLink from 'next/link';
+import { Link, type LinkProps } from '@seawatts/ui/custom/link';
 import posthog from 'posthog-js';
 
 export interface MetricLinkProps extends LinkProps {
@@ -17,7 +16,7 @@ export interface MetricLinkProps extends LinkProps {
 
 /**
  * A Link component that automatically tracks metrics in PostHog when clicked.
- * Extends Next.js Link with analytics capabilities.
+ * The app's link (packages/ui custom/link.tsx) with analytics.
  */
 export const MetricLink = ({
   metric,
@@ -33,14 +32,9 @@ export const MetricLink = ({
   };
 
   return (
-    <NextLink
-      className={className}
-      onClick={handleClick}
-      ref={ref}
-      {...linkProps}
-    >
+    <Link className={className} onClick={handleClick} ref={ref} {...linkProps}>
       {children}
-    </NextLink>
+    </Link>
   );
 };
 

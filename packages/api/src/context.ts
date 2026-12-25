@@ -2,12 +2,7 @@ import type { Session } from '@seawatts/auth/server';
 import { readSession } from '@seawatts/auth/session-reader';
 import { authDb } from '@seawatts/db/auth-client';
 
-// The route handler passes the request's headers; a job or test that calls
-// in process inside Next leaves them out and Next's own headers are read.
-// Loaded only then, so the API server never loads Next.
-export const createORPCContext = async (requestHeaders?: Headers) => {
-  const callerHeaders =
-    requestHeaders ?? (await (await import('next/headers')).headers());
+export const createORPCContext = async (callerHeaders: Headers) => {
   let session: Session | null = null;
   try {
     // The session-only reader: a cold server answers a read without

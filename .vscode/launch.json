@@ -15,8 +15,8 @@
     },
     {
       "command": "bun dev",
-      "cwd": "${workspaceFolder}/apps/nextjs/",
-      "name": "Next.js",
+      "cwd": "${workspaceFolder}/apps/web-app/",
+      "name": "Web app",
       "request": "launch",
       "skipFiles": ["<node_internals>/**"],
       "type": "node-terminal"

@@ -11,7 +11,7 @@ import { orgMembersRouter } from './router/org-members';
 import { userRouter } from './router/user';
 
 // Every area, loaded eagerly: the types every client is built from, and the
-// router server components call directly. The /api/rpc route serves the
+// router server code calls directly. The /api/rpc route serves the
 // same areas from rpc-router.ts, which loads each one on first use.
 export const appRouter = {
   apiKeys: apiKeysRouter,

@@ -18,7 +18,7 @@ A read costs about its serial round trips times the round-trip time, and a page 
 - Every benchmark twice. One pass is not evidence ([bun.md](bun.md)).
 - Production is the judge: every procedure call records one content-free `procedure_timed` event with its path, milliseconds, statements, transactions, `waited_ms` and whether it answered ([observability.md](observability.md#database)). Local milliseconds say where to look; production says whether it worked.
 - Query count per load from the statement log ([database.md](database.md#measuring)).
-- Server code loaded per route: after a build, read `.next/server/**/*.nft.json`.
+- Server code loaded per route: after a build, the chunks are in `.output/server`, and Nitro prints their sizes.
 - The host's request logs for cold starts and per-request time, a few days before and after a deploy.
 
 ## Server cold start is code size
@@ -27,8 +27,8 @@ A read costs about its serial round trips times the round-trip time, and a page 
 - Load each API area lazily, so a cold server evaluates only the area the first request needs.
 - Read the session on the request path with a small session-only reader; the full auth instance (SSO, passkeys, OAuth providers) stays on the auth routes.
 - No schema registry on the database client; import each table from its file.
-- Keep the proxy (middleware) thin: a cookie check, not a database session lookup, and skip it for prefetches.
-- `instrumentation.ts` uses `await import()`, since static imports there run on every function's cold start.
+- The signed-in area reads the session once and keeps the answer for five minutes ([web-app.md](web-app.md#pages)), so moving between pages adds no server time.
+- Keep `src/server/start.ts` small: what it imports runs before the first answer.
 - A package only a rare write needs (payments, email, PDFs, an AI SDK, HTML parsing, the whole public API contract) loads with `await import()` inside that write, never at the top of an area or of a helper its reads also import. A small constant, predicate, error class or input schema many files need lives in its own small file, so a read that needs one line does not load the module beside it. On a real app one list of operation names pulled a 1.2 MB contract into every admin's first screen (about 200 ms of a cold server); cutting that and four write-only packages took an administrator's first batch from 1,132 to 934 ms cold, and its code from 574 to 318 ms. `packages/api/tests/cold-start-graph.test.ts` names what each area must not load up front.
 - Measure a whole first screen on a fresh server, not one read: a production build, a fresh server per run, and the page's first batch as the browser sends it. One read hides the areas the rest of the batch loads.
 - If the host scales to zero, a scheduled ping that loads every API area and runs one `select 1` keeps the next person's first screen warm. Loading every area also catches circular imports that lazy loading hides. Load them one at a time with a turn of the event loop between (`warm-api.ts`): all at once holds the event loop for seconds on a fresh server, and a person's reads that land there wait behind it.
@@ -40,8 +40,7 @@ A read costs about its serial round trips times the round-trip time, and a page 
 - One round of requests per page: the shell and the page send their reads together in the first batch, never the shell first and the page after it has answered.
 - Gate follow-up reads on data the shell already has, not on a third round trip.
 - Remember which reads a page made (per path, ids only, in `localStorage`) and send them from the HTML on the next load, before the JavaScript has loaded; on a first visit send the shell's reads. Badge counts wait until the page has settled.
-- Server-side prefetch (a server component with a hydration boundary) measured no faster than a static shell plus that boot script, and it turned the page into a dynamic function with cold starts.
-- Serve dynamic app paths (`/app/<tenant>/…`) from one prerendered shell with `beforeFiles` rewrites, so they come from the CDN. After a release the cold starts are then page functions no longer.
+- Prefetching a page's data on the server measured no faster than a static shell plus that boot script (on Next.js, 2026).
 
 ## Fewer queries per request
 
@@ -85,7 +84,7 @@ A helper takes its caller's transaction (`loadThingIn(tx)`) and does not open it
 
 ## Connections at startup
 
-- A fresh server opens its connections when it starts: the module that serves `/api/rpc` calls `openConnectionsAtStart()` (`apps/web-app/src/server/warm-api.ts`), which sends a pool's worth of `select 1` per role, the same share the warm ping keeps open. Hosted servers only, and never during the build. Without it the first screen on a new server pays a handshake and password check per connection while it waits: measured through the delay proxy with a 250 ms open, four reads took about 720 ms cold and about 135 ms on a server that had opened its connections.
+- A fresh server opens its connections when it starts: `apps/web-app/src/server/start.ts` calls `openPools()`, which sends a pool's worth of `select 1` per role, the same share the warm ping keeps open. Hosted servers only, and never during the build. Without it the first screen on a new server pays a handshake and password check per connection while it waits: measured through the delay proxy with a 250 ms open, four reads took about 720 ms cold and about 135 ms on a server that had opened its connections.
 - Measure it. `procedure_timed` carries `waited_ms`, the longest any of the call's transactions took to start (a free connection, or opening one, plus `begin`): a warm server starts one in a round trip, so a large number says the read stood in line, not that its queries were slow. A request during which the server opened connections logs one `rpc.connections` line with how many, the slowest, the most at once and the server's uptime (`packages/db/src/connection-opens.ts`, from the driver's `postgres:connect` diagnostics channel).
 
 ## No contention on reads

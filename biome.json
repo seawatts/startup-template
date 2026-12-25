@@ -26,7 +26,8 @@
       "!**/dist",
       "!node_modules",
       "!**/node_modules",
-      "!**/.next",
+      "!**/.output",
+      "!**/routeTree.gen.ts",
       "!**/.react-email",
       "!**/.turbo",
       "!**/*.min.*",
@@ -110,12 +111,18 @@
   },
   "overrides": [
     {
-      "includes": ["apps/web-app/postcss.config.mjs"],
+      "assist": {
+        "actions": {
+          "source": {
+            "useSortedKeys": "off"
+          }
+        }
+      },
+      "includes": ["apps/web-app/src/routes/**"],
       "linter": {
         "rules": {
-          "performance": {
-            "noBarrelFile": "off",
-            "noReExportAll": "off"
+          "style": {
+            "useFilenamingConvention": "off"
           }
         }
       }

@@ -40,7 +40,7 @@ Take the turn after the last one in the note. Measure, change, measure the same 
 
 | Turn | Job | Measure | Look for |
 | --- | --- | --- | --- |
-| 1 | Size | The compressed scripts and styles in `apps/web-app/.next/static` after a production build, and the largest files in `public`. For an iPhone app, `scripts/app-size.ts`. | Pictures larger than they are shown, unused fonts and videos, a library in the browser for one small thing. |
+| 1 | Size | The compressed scripts and styles in `apps/web-app/.output/public/assets` after a production build, and the largest files in `public`. For an iPhone app, `scripts/app-size.ts`. | Pictures larger than they are shown, unused fonts and videos, a library in the browser for one small thing. |
 | 2 | Check speed | `bun premerge --all`, step by step. | The slowest step first: tests that build their own database or wait on real time, work done twice, a check that reads more than it needs. Never drop coverage. |
 | 3 | Docs | Every path, command and link in `CLAUDE.md`, `docs/agents/` and the skills, against the code. | Things renamed or removed, two files that disagree, a rule the code broke (file an issue; don't rewrite the rule). |
 | 4 | Dead code | `bunx knip --no-exit-code`, and helpers written twice. | What has no caller anywhere: search the whole repository first. A database column, a public address or an API route an older app may call is never dead here. |

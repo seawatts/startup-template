@@ -1,5 +1,3 @@
-'use client';
-
 import { useORPC } from '@seawatts/api/react/react';
 import { useMutation } from '@tanstack/react-query';
 

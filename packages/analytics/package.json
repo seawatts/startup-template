@@ -7,18 +7,16 @@
     "@vercel/functions": "^3.11.3",
     "@vercel/speed-insights": "1.3.1",
     "class-variance-authority": "0.7.1",
-    "next": "catalog:",
     "posthog-js": "1.449.2",
     "posthog-node": "5.28.0",
     "react": "catalog:",
-    "react-dom": "catalog:",
+    "web-vitals": "6.2.1",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@seawatts/tsconfig": "workspace:*",
     "@types/aws-lambda": "8.10.161",
     "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
     "typescript": "catalog:"
   },
   "exports": {

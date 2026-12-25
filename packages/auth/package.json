@@ -4,7 +4,7 @@
     "@seawatts/id": "workspace:*",
     "@t3-oss/env-nextjs": "catalog:",
     "better-auth": "catalog:",
-    "next": "catalog:",
+    "drizzle-orm": "catalog:",
     "react": "catalog:",
     "zod": "catalog:"
   },

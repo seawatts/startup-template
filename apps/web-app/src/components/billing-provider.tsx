@@ -1,5 +1,3 @@
-'use client';
-
 import { useORPC } from '@seawatts/api/react/react';
 import { StripeProvider } from '@seawatts/stripe/guards/client';
 import { useQuery } from '@tanstack/react-query';

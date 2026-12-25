@@ -12,6 +12,9 @@
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
+  "exports": {
+    "./app": "./src/app.ts"
+  },
   "license": "MIT",
   "name": "@seawatts/server",
   "private": true,

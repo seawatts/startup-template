@@ -128,22 +128,33 @@ export const CHECKS: Check[] = [
     ),
     steps: () => [{ command: ['bun', 'ios:kit'], label: 'SeawattsKit tests' }],
   },
-  // The production web build is the slowest check and the one a hosted
-  // function's traced files need (docs/agents/bun.md). It reads the build's
-  // variables, so turn it on once `bun run --cwd apps/web-app build` passes
-  // with placeholder values, then add the journeys a release can't break.
-  // {
-  //   label: 'Web build',
-  //   name: 'web',
-  //   reads: rule((path) => !path.startsWith('apps/ios/')),
-  //   steps: () => [
-  //     {
-  //       command: ['bun', 'run', '--cwd', 'apps/web-app', 'build'],
-  //       env: stepEnv({ NEXT_PUBLIC_APP_ENV: 'production' }),
-  //       label: 'Web build',
-  //     },
-  //   ],
-  // },
+  // The build writes the public pages and then starts the finished app from
+  // an empty folder and asks every kind of address (scripts/check-build.ts),
+  // so a package it left out or a page that fails to render stops the merge.
+  // Placeholder settings: nothing here reaches a service.
+  {
+    label: 'Web build',
+    name: 'web',
+    reads: rule((path) => !path.startsWith('apps/ios/')),
+    steps: () => [
+      {
+        command: ['bun', 'run', '--cwd', 'apps/web-app', 'build'],
+        env: stepEnv({
+          BETTER_AUTH_SECRET: 'placeholder-for-the-build-check-only',
+          CI: '1',
+          GOOGLE_CLIENT_ID: 'placeholder',
+          GOOGLE_CLIENT_SECRET: 'placeholder',
+          NEXT_PUBLIC_APP_ENV: 'development',
+          NEXT_PUBLIC_POSTHOG_HOST: 'http://127.0.0.1:9',
+          NEXT_PUBLIC_POSTHOG_KEY: 'placeholder',
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: 'placeholder',
+          NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:9',
+          POSTGRES_URL: 'postgres://placeholder@127.0.0.1:9/none',
+        }),
+        label: 'Web build',
+      },
+    ],
+  },
 ];
 
 /** Quick checks over the whole repository, run every time. */

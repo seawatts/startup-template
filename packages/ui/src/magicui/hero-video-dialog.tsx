@@ -1,9 +1,7 @@
-/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import { Play, XIcon } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import Image from 'next/image';
 import { useState } from 'react';
 import { cn } from '../lib/utils';
 
@@ -90,10 +88,11 @@ export function HeroVideoDialog({
         }}
       >
         {thumbnailSrc ? (
-          <Image
+          <img
             alt={thumbnailAlt}
             className="w-full transition-all duration-200 ease-out group-hover:brightness-[0.8] isolate"
             height={1080}
+            loading="lazy"
             src={thumbnailSrc}
             width={1920}
           />

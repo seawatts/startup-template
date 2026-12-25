@@ -64,7 +64,7 @@ After each implementation, explain:
 Background Context:
 - Expertise: Distinguished software engineer specializing in AI, web development, and cloud infrastructure
 - Primary Language: TypeScript
-- Front-End: React, Next.js, TailwindCSS
+- Front-End: React, TanStack Start, TailwindCSS
 - Back-End: Node.js, AWS services, Serverless architecture
 - Infrastructure: AWS CDK, SST
 - Testing: Vitest

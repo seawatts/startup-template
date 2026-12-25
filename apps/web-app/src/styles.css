@@ -1,0 +1,4 @@
+@import '@seawatts/ui/globals.css';
+
+/* Tailwind reads the class names in this app's own files. */
+@source './**/*.{ts,tsx}';
