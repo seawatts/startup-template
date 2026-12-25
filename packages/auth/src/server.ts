@@ -1,5 +1,8 @@
+import { authDb } from '@seawatts/db/auth-client';
+import { OrgMembers } from '@seawatts/db/schema/organizations';
 import { betterAuth } from 'better-auth';
 import { lastLoginMethod, oAuthProxy, organization } from 'better-auth/plugins';
+import { asc, eq } from 'drizzle-orm';
 import { env } from './env';
 import { sessionOptions } from './session-options';
 
@@ -16,6 +19,30 @@ export const auth = betterAuth({
   // Cookie, database, secret and session settings, shared with the
   // session-only reader (session-reader.ts).
   ...sessionOptions,
+
+  // A new session starts in the person's first organization. Without this,
+  // someone who signs out and back in has none, and every page that reads
+  // an organization's rows answers with an error.
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (session) => {
+          const [first] = await authDb
+            .select({ organizationId: OrgMembers.organizationId })
+            .from(OrgMembers)
+            .where(eq(OrgMembers.userId, session.userId))
+            .orderBy(asc(OrgMembers.createdAt))
+            .limit(1);
+          return {
+            data: {
+              ...session,
+              activeOrganizationId: first?.organizationId ?? null,
+            },
+          };
+        },
+      },
+    },
+  },
 
   emailAndPassword: {
     enabled: false, // Only using Google OAuth

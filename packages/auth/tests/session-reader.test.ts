@@ -66,4 +66,23 @@ describe.skipIf(!url)('readSession', () => {
     expect(await readSession(new Headers({ cookie }))).toBeNull();
     await ctx.internalAdapter.deleteUser(user.id);
   });
+
+  it('starts a new session in the organization the person belongs to', async () => {
+    const { cookie, ctx, user } = await signedIn();
+    const [, { readSession }, , { authDb }] = await loaded;
+    const { OrgMembers, Orgs } = await import(
+      '@seawatts/db/schema/organizations'
+    );
+    const first = await readSession(new Headers({ cookie }));
+    expect(first?.session.activeOrganizationId).toBeNull();
+
+    const id = `org_${crypto.randomUUID()}`;
+    await authDb.insert(Orgs).values({ id, name: id });
+    await authDb
+      .insert(OrgMembers)
+      .values({ organizationId: id, role: 'owner', userId: user.id });
+    const again = await ctx.internalAdapter.createSession(user.id);
+    expect(again.activeOrganizationId).toBe(id);
+    await ctx.internalAdapter.deleteUser(user.id);
+  });
 });
