@@ -4,7 +4,9 @@
 
 | File | Read it when |
 | --- | --- |
-| [checks.md](checks.md) | Running tests or type checks while you work, pushing, merging |
+| [checks.md](checks.md) | Running tests or type checks while you work |
+| [merging.md](merging.md) | Pushing and merging: `bun premerge`, `bun pr:merge`, checks that skip what passed, the issue line |
+| [issues.md](issues.md) | Filing or picking up an issue |
 | [bun.md](bun.md) | Adding a script, a dependency or a Node import; anything about the runtime |
 | [imports.md](imports.md) | Adding modules, package entries or imports |
 | [database.md](database.md) | Touching the schema, the database client, transactions or after-response work |

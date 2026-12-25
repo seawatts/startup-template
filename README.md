@@ -59,7 +59,7 @@ bun dev:next          # Web app only
 ### Apps
 - **Web App** (`apps/web-app`): Next.js 16 with App Router
 - **CLI** (`apps/cli`): Cross-platform command-line tool
-- **Chrome Extension** (`apps/chrome-extension`): Browser extension
+- **Chrome Extension** (`apps/chrome-extension`): WXT popup that signs in with OAuth and makes a short link from the open tab
 - **iOS** (`apps/ios`): Native iOS app
 
 ### Packages

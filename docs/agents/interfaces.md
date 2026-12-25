@@ -8,7 +8,7 @@ A capability is not finished when its page works. One list, the operation catalo
 | OpenAPI 3.1 | `GET /api/v1/openapi.json` | `packages/api/src/openapi.ts` |
 | SDK | `createSdk()` in `packages/sdk` | the contract's input and output types: `sdk.<area>.<name>(input)` |
 | CLI | `<cli> api <id> --field value` | `apps/cli/src/lib/api-command/run.ts`, from the contract it is built with |
-| MCP server | `/api/mcp`, one tool per operation | `packages/api/src/mcp.ts` |
+| MCP server | `/api/mcp`, one tool per operation, on the official SDK (`@modelcontextprotocol/server`) | `packages/api/src/mcp.ts` |
 | Docs | `/docs/reference` | `apps/web-app/src/app/(marketing)/docs/reference/page.tsx` |
 
 The Links area (`packages/api/src/router/links.ts`) is the worked example: every procedure is in the catalog, so `links.list`, `links.create`, `links.setActive` and `links.delete` exist in the app, at `/api/v1/links.list`, in OpenAPI, as `sdk.links.list()`, as `<cli> api links.create`, and as MCP tools.
@@ -21,6 +21,18 @@ Every procedure in the app router is in exactly one of two places; `packages/api
 - `sessionOnly`: it stays in the signed-in app. Give the reason in a sentence. Typical reasons: it manages credentials, it opens a browser page, it is a form helper, it is a billing decision.
 
 Then call it once for real, not only from the page: `curl` it, or `<cli> api <id>`, against the running app. Say in the pull request which interfaces you called.
+
+## MCP
+
+`packages/api/src/mcp.ts` builds a stateless server on `@modelcontextprotocol/server` for each request: `tools/list` from the catalog, `tools/call` through the same `callOperation` as REST. A tool whose answer is an object carries the contract's output schema and returns `structuredContent`, so a client can check it; a list answers as text. `tests/mcp.test.ts` and `tests/contract.test.ts` connect with the official client.
+
+### Signing in from an AI app (OAuth)
+
+Claude and other apps connect to `/api/mcp` with OAuth instead of a pasted key (`services/connected-apps.ts`, `http/oauth.ts`). An unauthenticated MCP call answers 401 with `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728); the app reads `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, registers itself (`/api/oauth/register`, RFC 7591: the client id is the app's name and redirect addresses, signed, so nothing is stored), and sends the person to `/app/connect`, where they choose an organization and press Allow. The code (five minutes, PKCE S256 only, once) swaps at `/api/oauth/token` for an hour's access token (`sto_`) and a 30-day refresh token (`str_`). Each refresh spends the old one; one used again after a minute's grace was copied, so the connection ends. A connection is an API key row named "<App> (connected app)": it shows and turns off on the API keys page, and every operation sees it as that key. Codes and tokens are stored only as sha256 hashes in the tenant tables `oauthCodes` and `oauthTokens`, found before the tenant is known through security-definer lookups (migration 0005). `/api/oauth/revoke` (RFC 7009) ends the connection. Tests: `packages/api/tests/connected-apps.test.ts` (database) and `apps/web-app/e2e/connect.e2e.ts` (the consent page).
+
+### The Chrome extension
+
+`apps/chrome-extension` (WXT, React, `@seawatts/ui`) is one more connected app: it registers with `chrome.identity.getRedirectURL()` (`https://<extension id>.chromiumapp.org/`), opens `/app/connect` with `chrome.identity.launchWebAuthFlow`, keeps the tokens in `chrome.storage.local`, and calls the public API through the SDK with a `fetch` that adds the access token and renews it (`src/auth.ts`, tested without Chrome in `src/auth.test.ts`). Sign out revokes the refresh token. `WXT_APP_URL` picks the web app at build time (`http://localhost:3000` unless given) and is the only host the extension may reach. `bun --filter @seawatts/chrome-extension dev` opens Chrome with it loaded; `build` and `zip` make the store upload.
 
 ## The contract package
 

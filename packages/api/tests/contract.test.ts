@@ -7,7 +7,7 @@ import { operations } from '@seawatts/api-contracts/operations';
 const url = process.env.TEST_POSTGRES_URL;
 
 describe.skipIf(!url)('the public contract, with a database', () => {
-  process.env.POSTGRES_URL = url;
+  if (url) process.env.POSTGRES_URL = url;
   process.env.CI ??= 'true';
   const loaded = Promise.all([
     import('@seawatts/db/auth-client').then(({ authDb }) => authDb),
@@ -73,5 +73,37 @@ describe.skipIf(!url)('the public contract, with a database', () => {
       id: orgId,
       name: `contract-renamed-${suffix}`,
     });
+  });
+
+  test("an MCP client gets answers that fit each tool's output schema", async () => {
+    await seeded;
+    const [, , , { callOperation }] = await loaded;
+    const { Client, StreamableHTTPClientTransport } = await import(
+      '@modelcontextprotocol/client'
+    );
+    const { handleMcpRequest } = await import('../src/mcp');
+    const { describeOperations } = await import(
+      '@seawatts/api-contracts/describe'
+    );
+    const principal = { apiKeyId: 'ak_contract', orgId, userId };
+    const client = new Client({ name: 'contract', version: '1' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('http://test/api/mcp'), {
+        fetch: (url, init) =>
+          handleMcpRequest(new Request(url, init as RequestInit), {
+            call: (id, input) => callOperation(principal, id, input),
+            name: 'Contract',
+            operations: describeOperations(),
+            version: '1',
+          }),
+      }),
+    );
+    // The client checks structured answers against the tool's schema.
+    for (const name of ['org_current', 'user_current', 'links_list']) {
+      const result = await client.callTool({ arguments: {}, name });
+      expect(result.isError).toBeFalsy();
+    }
+    const org = await client.callTool({ arguments: {}, name: 'org_current' });
+    expect(org.structuredContent).toMatchObject({ id: orgId });
   });
 });

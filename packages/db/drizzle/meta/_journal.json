@@ -35,6 +35,13 @@
       "tag": "0004_schedules",
       "version": "7",
       "when": 1798228320933
+    },
+    {
+      "breakpoints": true,
+      "idx": 5,
+      "tag": "0005_mcp_oauth",
+      "version": "7",
+      "when": 1798232080093
     }
   ],
   "version": "7"

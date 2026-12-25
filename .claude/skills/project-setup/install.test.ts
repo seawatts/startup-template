@@ -161,3 +161,32 @@ test('every scheduled run ends with a summary the owner reads in the project cha
     ]);
   }
 });
+
+test("a private repository's releases move to the Mac only by its variable", () => {
+  const root = repository();
+  const { written } = install(root, setup, ['release']);
+  expect(written).toContain('scripts/release-runner/mac.sh');
+  const workflow = readFileSync(
+    join(root, '.github/workflows/production.yml'),
+    'utf8',
+  );
+  expect(workflow).toContain(
+    "runs-on: ${{ inputs.machine != 'github' && vars.ACME_RUNS_ON || 'ubuntu-latest' }}",
+  );
+  expect(workflow).toContain('      machine:');
+  expect(
+    readFileSync(join(root, 'scripts/release-runner/mac.sh'), 'utf8'),
+  ).toContain('label=acme-release\n');
+  expect(
+    readFileSync(join(root, 'scripts/release-runner/mac.sh'), 'utf8'),
+  ).toContain('gh variable set ACME_RUNS_ON --repo $repo --body $label');
+  expect(
+    statSync(join(root, 'scripts/release-runner/mac.sh')).mode & 0o111,
+  ).toBeTruthy();
+  const github = repository();
+  install(github, { ...setup, runner: 'github' }, ['release']);
+  expect(existsSync(join(github, 'scripts/release-runner/mac.sh'))).toBe(false);
+  expect(
+    readFileSync(join(github, '.github/workflows/production.yml'), 'utf8'),
+  ).not.toContain('machine:');
+});

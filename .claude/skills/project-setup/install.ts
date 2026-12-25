@@ -130,6 +130,10 @@ export function folders(parts: readonly Part[], setup: Setup): string[] {
   const list: string[] = PARTS.filter((part) => wanted.has(part));
   if (wanted.has('ios') && setup.runner === 'self-hosted')
     list.push('ios-runner');
+  // The release jobs move to Linux runners in a VM on the Mac only while a
+  // repository variable says so (docs/agents/production.md).
+  if (wanted.has('release') && setup.runner === 'self-hosted')
+    list.push('release-runner');
   return list;
 }
 
@@ -151,9 +155,10 @@ export function values(setup: Setup, manifest: Manifest) {
     HOST: setup.host,
     MAC_CHECKOUT: setup.macCheckout ?? `src/github.com/${setup.repo}`,
     OWNER: setup.owner,
+    // GitHub's runners unless the repository variable names the Mac's.
     RELEASE_RUNNER:
       setup.runner === 'self-hosted'
-        ? `[self-hosted, macOS, ${slug}-release]`
+        ? `\${{ inputs.machine != 'github' && vars.${slug.toUpperCase()}_RUNS_ON || 'ubuntu-latest' }}`
         : 'ubuntu-latest',
     REPO: setup.repo,
     SCOPE: scope,
@@ -251,6 +256,9 @@ const NEXT: Record<string, string[]> = {
     'Delete .github/workflows/database-migration.yml: production.yml migrates now, and two migrations must never run at once.',
     'GitHub: the VERCEL_TOKEN secret and the VERCEL_ORG_ID and VERCEL_PROJECT_ID variables.',
     'apps/web-app/vercel.json: set git.deploymentEnabled to {"**": false, "main": true} now (no previews), and `main` to false last, once the first run has migrated. That is the switch that hands deploys to the workflow.',
+  ],
+  'release-runner': [
+    "On the Mac run `bash scripts/release-runner/mac.sh install`, then, with the owner's go, the `gh variable set` line it prints (docs/agents/production.md).",
   ],
   schedules: [
     'Create the scheduled tasks from references/schedules.md, once the owner says yes. Run each one by hand first.',

@@ -59,17 +59,15 @@ const rule = (own: (path: string) => boolean) => (path: string) => {
 
 /**
  * Tests that pass from a clean checkout. Add a folder or a file once
- * `bun test ./<path>` passes with no `.env`. The rest of packages/api and
- * packages/auth read a migrated database from TEST_POSTGRES_URL
- * (`bun db:local`), so they wait until the suite makes its own.
+ * `bun test ./<path>` passes with no `.env`. Files that need a migrated
+ * database read TEST_POSTGRES_URL, which the unit preload makes on the
+ * throwaway servers (tooling/testing/src/unit-env.ts).
  */
 const TESTS = [
+  './apps/server',
   './apps/web-app',
-  './packages/api/tests/cold-start-graph.test.ts',
-  './packages/api/tests/mcp.test.ts',
-  './packages/api/tests/operations.test.ts',
-  './packages/api/tests/product-events.test.ts',
-  './packages/api/tests/rpc-router.test.ts',
+  './packages/api',
+  './packages/auth',
   './packages/db',
   './packages/sdk',
   './packages/stripe',
@@ -82,7 +80,10 @@ export const CHECKS: Check[] = [
   {
     label: 'Typecheck',
     name: 'typecheck',
-    reads: rule((path) => !path.startsWith('apps/ios/')),
+    // The scripts package is typechecked too (scripts/tsconfig.json).
+    reads: (path) =>
+      /^scripts\/.*\.tsx?$|^scripts\/tsconfig\.json$/.test(path) ||
+      rule((path) => !path.startsWith('apps/ios/'))(path),
     steps: () => [
       {
         audit: ['bun', 'run', 'typecheck:ci', '--force'],
@@ -151,6 +152,10 @@ export const ALWAYS: Step[] = [
   {
     command: ['bunx', 'biome', 'ci', '--diagnostic-level=error'],
     label: 'Format and lint (Biome)',
+  },
+  {
+    command: ['bun', 'sdk:check'],
+    label: 'Released operations unchanged (sdk:check)',
   },
   {
     command: testCommand(['./scripts']),

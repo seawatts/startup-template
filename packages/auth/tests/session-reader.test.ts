@@ -10,7 +10,7 @@ const url = process.env.TEST_POSTGRES_URL;
 // cookie; a plugin or session setting added to one and not the other shows
 // up here.
 describe.skipIf(!url)('readSession', () => {
-  process.env.POSTGRES_URL = url;
+  if (url) process.env.POSTGRES_URL = url;
   process.env.BETTER_AUTH_SECRET ??= 'test-only-secret-test-only-secret-0000';
   process.env.GOOGLE_CLIENT_ID ??= 'test';
   process.env.GOOGLE_CLIENT_SECRET ??= 'test';

@@ -5,7 +5,7 @@ const url = process.env.TEST_POSTGRES_URL;
 
 // The connection is shared by every test file in the run and left open.
 describe.skipIf(!url)('with a database', () => {
-  process.env.POSTGRES_URL = url;
+  if (url) process.env.POSTGRES_URL = url;
   process.env.CI ??= 'true';
   const loaded = Promise.all([
     import('@seawatts/db/auth-client').then(({ authDb }) => ({ db: authDb })),

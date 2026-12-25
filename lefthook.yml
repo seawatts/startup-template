@@ -14,13 +14,11 @@ commit-msg:
 
 pre-push:
   commands:
-    typecheck:
-      run: bun typecheck
-    bun-version:
-      run: bun test scripts/test/bun-version.test.ts
+    # Secret scan of the pushed commits, then typecheck unless it already
+    # passed on these files (scripts/checks, docs/agents/merging.md).
+    gate:
+      run: bun scripts/pre-push.ts
     sdk-check:
       run: bun sdk:check
-    data-through-api:
-      run: bun test scripts/test/data-through-api.test.ts
-    infisical:
-      run: infisical scan git-changes --staged --verbose
+    guards:
+      run: bun test scripts/test/bun-version.test.ts scripts/test/data-through-api.test.ts

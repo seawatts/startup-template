@@ -20,6 +20,11 @@ export const rpcRouter = {
   billing: lazy(() =>
     import('./router/billing').then((m) => ({ default: m.billingRouter })),
   ),
+  connectedApps: lazy(() =>
+    import('./router/connected-apps').then((m) => ({
+      default: m.connectedAppsRouter,
+    })),
+  ),
   links: lazy(() =>
     import('./router/links').then((m) => ({ default: m.linksRouter })),
   ),
