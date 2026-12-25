@@ -1,3 +1,4 @@
+import { reportServerError } from '@seawatts/analytics/errors';
 import { ApiKeys } from '@seawatts/db/schema/api-keys';
 import { Schedules } from '@seawatts/db/schema/schedules';
 import { inTenant, type Transaction } from '@seawatts/db/transaction';
@@ -100,12 +101,18 @@ const reconcileChainBudget = 400;
 const sameTime = (a: Date, b: Date) => a.getTime() === b.getTime();
 const asWorker = { client: workerDb };
 
-// Until the app has error tracking for backstops, a repair is a structured
-// error log with a stable code (docs/agents/observability.md).
+// A repair means something upstream failed (a lost run, a missed start), so
+// it is an error with a stable code, one group per kind of repair
+// (docs/agents/observability.md).
+class BackstopRepair extends Error {
+  override name = 'BackstopRepair';
+}
 function reportRepair(code: string, area: string, count: number) {
-  console.error(
-    JSON.stringify({ area, code, count, event: 'backstop_repair' }),
-  );
+  void reportServerError(new BackstopRepair(`${count} repaired`), {
+    area,
+    code,
+    service: 'worker',
+  });
 }
 
 const one = (kind: string, subjectId: string) =>
@@ -497,13 +504,12 @@ export async function reconcileSchedules(
       if (lost) reportRepair('WORKFLOW_RUN_LOST', 'cron.schedules', lost);
     } catch (error) {
       summary.failed++;
-      console.error(
-        JSON.stringify({
-          area: 'cron.schedules',
-          error: error instanceof Error ? error.message : String(error),
-          event: 'server_error',
-        }),
-      );
+      void reportServerError(error, {
+        area: 'cron.schedules',
+        code: 'RECONCILE_FAILED',
+        organizationId,
+        service: 'worker',
+      });
     }
   }
   return summary;
