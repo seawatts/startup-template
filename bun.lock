@@ -153,17 +153,13 @@
       "dependencies": {
         "@seawatts/analytics": "workspace:*",
         "@seawatts/api": "workspace:*",
-        "@seawatts/auth": "workspace:*",
-        "@seawatts/stripe": "workspace:*",
         "@seawatts/ui": "workspace:*",
-        "@tanstack/react-query": "catalog:",
         "@tanstack/react-router": "1.172.1",
         "@tanstack/react-start": "1.170.3",
         "react": "catalog:",
         "react-dom": "catalog:",
       },
       "devDependencies": {
-        "@seawatts/tsconfig": "workspace:*",
         "@tailwindcss/vite": "4.3.5",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
