@@ -4,7 +4,7 @@
  * Configured to use OpenRouter via baseURL
  */
 
-import { createOpenAI } from '@ai-sdk/openai';
+import { model } from '@seawatts/ai/model';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
 
@@ -20,26 +20,6 @@ const versionBumpSchema = z.object({
 export interface VersionBumpAnalysis {
   bumpType: 'patch' | 'minor' | 'major';
   reasoning: string;
-}
-
-/**
- * Get the OpenAI model via OpenRouter
- */
-function getModel() {
-  const model = process.env.AI_MODEL || 'openai/gpt-4o-mini';
-  const apiKey = process.env.OPENROUTER_API_KEY;
-
-  if (!apiKey) {
-    throw new Error(
-      'OPENROUTER_API_KEY is required for version bump analysis.',
-    );
-  }
-
-  const openai = createOpenAI({
-    apiKey,
-    baseURL: 'https://openrouter.ai/api/v1',
-  });
-  return openai(model);
 }
 
 /**
@@ -108,14 +88,15 @@ ${changelog}
 
 Consider the user impact and whether the changes require action from users.`;
 
-    const model = getModel();
     const result = await generateText({
-      model,
+      model: model(
+        { promptVersion: 'version-bump.1', purpose: 'version_bump' },
+        { id: process.env.AI_MODEL },
+      ),
       output: Output.object({ schema: versionBumpSchema }),
       prompt,
     });
 
-    // AI SDK v6 returns structured output in result.output
     return {
       bumpType: result.output.bumpType,
       reasoning: result.output.reasoning,

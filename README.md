@@ -5,7 +5,7 @@
 ## Why This Template?
 
 ### 🤖 AI-First Architecture
-- **BAML Integration**: Structured AI templates for consistent LLM interactions
+- **AI**: the AI SDK through OpenRouter, with structured output and one traced call per model request
 - **Type-Safe APIs**: End-to-end TypeScript ensures AI generates correct code
 - **Shared Context**: Monorepo structure helps AI understand your entire codebase
 - **Cross-Platform**: Generate code for web, mobile, desktop, and browser extensions
@@ -66,7 +66,7 @@ bun dev:next          # Web app only
 - **API** (`packages/api`): oRPC router with end-to-end type safety
 - **Database** (`packages/db`): Drizzle ORM with Supabase
 - **UI** (`packages/ui`): shadcn/ui components shared across apps
-- **AI** (`packages/ai`): BAML templates for structured LLM interactions
+- **AI** (`packages/ai`): AI SDK models through OpenRouter, traced to PostHog (`docs/agents/ai.md`)
 - **Analytics** (`packages/analytics`): PostHog integration
 - **Payments** (`packages/stripe`): Stripe integration
 - **Email** (`packages/email`): Resend email service
@@ -192,7 +192,7 @@ bun publish
 ## Key Features
 
 - ✅ **End-to-End Type Safety** with oRPC
-- ✅ **AI Integration** with BAML templates
+- ✅ **AI Integration** with the AI SDK and OpenRouter
 - ✅ **Cross-Platform** development
 - ✅ **Modern Stack** (Next.js 15, React 19)
 - ✅ **Production Ready** with comprehensive tooling
