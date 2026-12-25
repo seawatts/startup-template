@@ -9,3 +9,12 @@ test('finds the packages a chunk leaves to the runtime and how it asks for each'
     { how: 'require', name: 'stripe-1a2b' },
   ]);
 });
+
+test('skips strings that are not package names', () => {
+  const chunk =
+    'a.x("ReadableStream is locked");b.y("@vercel/oidc");c.x("jose/dist/browser")';
+  expect(externalPackages(chunk)).toEqual([
+    { how: 'import', name: '@vercel/oidc' },
+    { how: 'require', name: 'jose/dist/browser' },
+  ]);
+});

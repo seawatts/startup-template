@@ -17,6 +17,11 @@ How a build reaches production, how it comes back, and how dependencies change. 
 - Keep one tested command that promotes the previous deployment (the host's promote or rollback), and practise it before it is needed.
 - After rolling back, revert main and release at once. The rolled-back build is older than the schema, and jobs that check the schema version skip until main catches up.
 
+## Deployments carry sleeping runs
+
+- Never delete a production deployment younger than eight days, by hand or by a retention setting. A sleeping workflow run lives on the deployment that started it, and deleting that deployment ends the run without an error. Schedules hop to the latest deployment at least once a week, so after eight days nothing sleeps on an old one.
+- If deployments were deleted anyway, the schedule reconciliation restarts every chain that has been silent for a day past its date or its week (`WORKFLOW_RUN_LOST`). To restart them at once, clear `startedAt` on the schedules that last woke before the deletion, in a migration, and let the next reconciliation start fresh chains; a live chain that is replaced ends at its next wake.
+
 ## A stalled release is loud
 
 - When production stops updating while main's checks are green, read the release build log first.
