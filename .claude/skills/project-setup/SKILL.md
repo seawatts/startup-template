@@ -1,6 +1,6 @@
 ---
 name: project-setup
-description: Sets up a new or existing app built from this template to run itself with Claude. Covers the Claude project's rules, merge checks, production releases, iPhone builds and TestFlight, scheduled runs (triage, burn-down, dependencies, upkeep, regression) and a scheduled cleanup of the Mac. Use when starting an app from the template, or when asked to add schedules, faster checks, a release workflow, iPhone builds, TestFlight or Mac cleanup to one.
+description: Sets up a new or existing app built from this template to run itself with Claude. Covers the Claude project's rules, merge checks, production releases, iPhone builds and TestFlight, scheduled runs (triage, burn-down, dependencies, upkeep, regression), stress tests and a scheduled cleanup of the Mac. Use when starting an app from the template, or when asked to add schedules, faster checks, a release workflow, iPhone builds, TestFlight or Mac cleanup to one.
 ---
 
 # Project setup
@@ -15,6 +15,7 @@ Set up one part at a time, prove it works, then start the next. A schedule over 
 | `release` | A merge to `main` migrates, deploys only when the web app changed, probes production, and opens an issue when it fails | `checks` |
 | `ios` | The simulator queue, warm builds, screenshots, archives, automatic TestFlight, and the cleanup | `checks`, `release`, a Mac |
 | `cleanup` | `bun mac:cleanup`: clears this project's old builds, dependencies, simulators and test results from the Mac every three days | a Mac |
+| `stress` | `bun stress`: made-up cases by the hundred from repeatable seeds, a guide to writing them, and a skill that fixes what they find | `checks` |
 | `schedules` | Skills for daily triage, burn-down, weekly triage, dependency updates, full regression and weekly upkeep | `checks` |
 
 Needed parts are added by themselves.
@@ -66,8 +67,9 @@ An app that wasn't cloned from this template: copy this folder into its `.claude
 3. **`release`.** Follow "Turning it on" in the installed `docs/agents/production.md`, in that order, with the owner's go for each step. Proof: one merge migrates, deploys and passes `bun check:deploy`; a docs-only merge deploys nothing.
 4. **`ios`.** Follow [the iPhone part](references/iphone.md). Proof: `bun ios:test` passes twice, the second time without a full rebuild, and a merged change reaches TestFlight.
 5. **`cleanup`.** Show the owner `bun mac:cleanup --dry-run`, then install its schedule.
-6. **`schedules`.** Follow [scheduled runs](references/schedules.md). Proof: each run done once by hand, with a reply worth reading.
-7. Add a line per installed guide to `docs/agents/README.md` and `CLAUDE.md`.
+6. **`stress`.** Pick the code where the order of events matters most (syncing, retries, imports, balances) and agree on the rules that must always hold. Proof: the test catches a bug put there on purpose, then passes `bun stress`.
+7. **`schedules`.** Follow [scheduled runs](references/schedules.md). Proof: each run done once by hand, with a reply worth reading.
+8. Add a line per installed guide to `docs/agents/README.md` and `CLAUDE.md`.
 
 ## The owner's go
 

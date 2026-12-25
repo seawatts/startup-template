@@ -1,0 +1,125 @@
+/**
+ * Made-up cases from numbered seeds, checked against rules that must hold
+ * whatever happened (docs/agents/stress-tests.md). The same seed makes the
+ * same case on every machine, so a failure can be run again.
+ */
+
+/** A rule a made-up case broke, and what the case looked like. */
+export type Broken = { detail: string; rule: string };
+
+/**
+ * The seeds to run. A plain `bun test` runs the same `usual` few every time,
+ * so a failure is never a surprise in someone else's change; `bun stress`
+ * runs many from a new place (STRESS_FROM, STRESS_CASES), and
+ * STRESS_SEED=7 runs one again.
+ */
+export function seeds(usual: number, env = process.env): number[] {
+  const number = (name: string) => {
+    const value = env[name];
+    if (value === undefined || value === '') return undefined;
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < 0)
+      throw new Error(`${name} must be a whole number, not ${value}.`);
+    return parsed;
+  };
+  const only = number('STRESS_SEED');
+  if (only !== undefined) return [only];
+  const from = number('STRESS_FROM') ?? 1;
+  const count = number('STRESS_CASES') ?? usual;
+  return Array.from({ length: count }, (_, index) => from + index);
+}
+
+export type Random = {
+  chance: (share: number) => boolean;
+  int: (from: number, to: number) => number;
+  pick: <T>(from: readonly T[]) => T;
+};
+
+/** The same choices for the same seed (mulberry32). */
+export function seeded(seed: number): Random {
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+  return {
+    chance: (share) => next() < share,
+    int: (from, to) => from + Math.floor(next() * (to - from + 1)),
+    pick: <T>(from: readonly T[]) => {
+      if (from.length === 0) throw new Error('Nothing to pick from.');
+      return from[Math.floor(next() * from.length)] as T;
+    },
+  };
+}
+
+/**
+ * Runs `check` for every seed and throws once at the end, naming each broken
+ * rule with how many cases broke it and the smallest seed that did. A case
+ * that throws has broken a rule too.
+ */
+export async function stress(
+  usual: number,
+  check: (seed: number, random: Random) => Broken[] | Promise<Broken[]>,
+  env = process.env,
+): Promise<void> {
+  const all = seeds(usual, env);
+  if (all.length === 0) throw new Error('A stress test ran no cases.');
+  const found = new Map<string, { count: number; detail: string; seed: number }>();
+  for (const seed of all) {
+    let broken: Broken[];
+    try {
+      broken = await check(seed, seeded(seed));
+    } catch (error) {
+      const detail =
+        error instanceof Error ? (error.stack ?? error.message) : String(error);
+      broken = [{ detail, rule: 'the case finishes without an error' }];
+    }
+    // One case counts once for a rule, however often it broke it.
+    const rules = new Set<string>();
+    for (const { detail, rule } of broken) {
+      if (rules.has(rule)) continue;
+      rules.add(rule);
+      const hit = found.get(rule);
+      if (hit) hit.count++;
+      else found.set(rule, { count: 1, detail, seed });
+    }
+  }
+  if (found.size === 0) return;
+  throw new Error(
+    [...found]
+      .map(
+        ([rule, hit]) =>
+          `Broken: ${rule}\n${hit.count} of ${all.length} cases. The first, STRESS_SEED=${hit.seed}:\n${hit.detail}`,
+      )
+      .join('\n\n'),
+  );
+}
+
+/**
+ * The fewest of a failing case's steps that still break it: takes steps out
+ * for as long as `breaks` stays true. `breaks` must start from nothing each
+ * time, or an earlier try leaks into the next.
+ */
+export async function shrink<T>(
+  steps: readonly T[],
+  breaks: (steps: T[]) => boolean | Promise<boolean>,
+): Promise<T[]> {
+  let left = [...steps];
+  let size = Math.ceil(left.length / 2);
+  while (size >= 1 && left.length > 0) {
+    let took = false;
+    for (let at = 0; at < left.length; ) {
+      const without = [...left.slice(0, at), ...left.slice(at + size)];
+      if (await breaks(without)) {
+        left = without;
+        took = true;
+      } else at += size;
+    }
+    if (size === 1 && !took) break;
+    size = size === 1 ? 1 : Math.ceil(size / 2);
+  }
+  return left;
+}

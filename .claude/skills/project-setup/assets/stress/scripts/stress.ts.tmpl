@@ -1,0 +1,96 @@
+/**
+ * Every stress test on seeds no run has used before
+ * (docs/agents/stress-tests.md). A failure prints the seed that repeats it.
+ *
+ *   bun stress                       a few minutes
+ *   bun stress --cases 5000          more of them
+ *   bun stress --from 20000          from a seed on, as a run printed it
+ *   bun stress --only orders         only files whose path has this in it
+ */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { testDatabases } from './checks/core';
+
+const ROOT = join(import.meta.dir, '..');
+/** The Swift package's own, when the app has one. */
+const SWIFT = 'apps/ios/Packages/{{APP}}Kit/Tests/{{APP}}StressTests';
+
+/** Every `*.stress.test.ts` of an app or a package. */
+export function stressFiles(root: string): string[] {
+  return [...new Bun.Glob('{apps,packages}/**/*.stress.test.ts').scanSync(root)]
+    .filter((path) => !/(^|\/)(node_modules|\.next|dist)\//.test(path))
+    .sort();
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      cases: { default: '500', type: 'string' },
+      from: { default: String(Math.floor(Date.now() / 1000)), type: 'string' },
+      only: { default: '', type: 'string' },
+    },
+  });
+  const cases = Number(values.cases);
+  const from = Number(values.from);
+  if (
+    !Number.isSafeInteger(cases) ||
+    cases < 1 ||
+    !Number.isSafeInteger(from) ||
+    from < 0
+  ) {
+    console.error('Usage: bun stress [--cases <n>] [--from <seed>] [--only <path>]');
+    process.exit(1);
+  }
+  const parts = stressFiles(ROOT).map((path) => ({
+    command: ['bun', 'test', '--timeout', '1800000', `./${path}`],
+    name: path,
+  }));
+  if (existsSync(join(ROOT, SWIFT)))
+    parts.push({
+      command: ['bun', 'ios:kit', '--filter', '{{APP}}StressTests'],
+      name: SWIFT,
+    });
+  const wanted = parts.filter(({ name }) => name.includes(values.only));
+  if (wanted.length === 0) {
+    console.error('No stress tests found (docs/agents/stress-tests.md).');
+    process.exit(1);
+  }
+  const [database] = await testDatabases();
+  if (!database)
+    console.warn('No local Postgres, so a test that needs one is skipped.');
+
+  const started = Date.now();
+  console.info(`${cases} cases each from seed ${from}`);
+  // Each part runs even when one before it found something, so one run says
+  // everything it knows.
+  const failed: string[] = [];
+  for (const { command, name } of wanted) {
+    console.info(`\n▶ ${name}`);
+    const { exitCode } = Bun.spawnSync(command, {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        STRESS_CASES: String(cases),
+        STRESS_FROM: String(from),
+        ...(database
+          ? {
+              TEST_POSTGRES_ADMIN_URL: database,
+              TEST_POSTGRES_ADMIN_URLS: database,
+            }
+          : {}),
+      },
+      stderr: 'inherit',
+      stdout: 'inherit',
+    });
+    if (exitCode !== 0) failed.push(name);
+  }
+  const took = Math.round((Date.now() - started) / 1000);
+  if (failed.length > 0) {
+    console.error(`\nFound something in ${took}s: ${failed.join(', ')}.`);
+    process.exit(1);
+  }
+  console.info(`\nStress tests passed in ${took}s.`);
+}
+
+if (import.meta.main) await main();

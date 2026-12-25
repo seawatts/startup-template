@@ -26,6 +26,7 @@ export const PARTS = [
   'ios',
   'cleanup',
   'schedules',
+  'stress',
 ] as const;
 type Part = (typeof PARTS)[number];
 /** What a part's files import or call from another part. */
@@ -36,6 +37,8 @@ const NEEDS: Record<Part, Part[]> = {
   ios: ['checks', 'release', 'cleanup'],
   release: ['checks'],
   schedules: ['checks'],
+  // It borrows the checks' throwaway databases.
+  stress: ['checks'],
 };
 
 export type Setup = {
@@ -222,6 +225,7 @@ const SCRIPTS: Record<string, Record<string, string>> = {
     'ios:testflight': 'bun scripts/ios-testflight-mac.ts',
   },
   'ios-runner': { 'ios:runner': 'bun scripts/ios-runner-mac.ts' },
+  stress: { stress: 'bun scripts/stress.ts' },
 };
 
 const NEXT: Record<string, string[]> = {
@@ -249,6 +253,9 @@ const NEXT: Record<string, string[]> = {
   ],
   schedules: [
     'Create the scheduled tasks from references/schedules.md, once the owner says yes. Run each one by hand first.',
+  ],
+  stress: [
+    'Write the first stress test for the code where order matters most, and see it catch a bug put there on purpose (docs/agents/stress-tests.md).',
   ],
 };
 

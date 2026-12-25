@@ -5,7 +5,7 @@
 //                      the compile errors
 //   bun ios:test       run the unit and UI tests on the simulator
 //   bun ios:run        build, install and launch on the simulator
-//   bun ios:kit        swift test the {{APP}}Kit package (also works on Linux)
+//   bun ios:kit [--filter <test>]   swift test the {{APP}}Kit package (also works on Linux)
 //   bun ios:figures <dir> [test...]   run FiguresUITests, or only
 //                      the tests named ({{APP}}UITests/<Class>/<test>), and write each
 //                      attached screen to <dir> as <name>-light.png and
@@ -751,7 +751,7 @@ const commands: Record<string, () => Promise<void>> = {
     const lean =
       process.platform === 'linux' ? ['-debug-info-format', 'none'] : [];
     await run(
-      [swiftBinary(), 'test', ...lean],
+      [swiftBinary(), 'test', ...lean, ...extra],
       join(root, 'Packages', '{{APP}}Kit'),
     );
   },

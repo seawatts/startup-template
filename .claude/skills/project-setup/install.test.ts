@@ -57,6 +57,7 @@ const kinds: [string, Setup, (typeof PARTS)[number][]][] = [
     { ...setup, runner: 'github' },
     ['release', 'schedules'],
   ],
+  ['checks with stress tests', { ...setup, runner: 'github' }, ['stress']],
   ['cleanup alone', { ...setup, runner: 'github' }, ['cleanup']],
   [
     'public with an iPhone app',

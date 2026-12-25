@@ -238,6 +238,19 @@ export function xcodeOutput(path: string): 'build' | 'results' | null {
   return inside.includes('Build') ? 'build' : null;
 }
 
+/** Old Xcode output in a build folder, or one folder down beside its logs. */
+function oldOutput(
+  build: string,
+  kind: 'build' | 'results',
+  ageMs: number,
+  now: number,
+): string[] {
+  const age = kind === 'build' ? lastBuilt : mtime;
+  return folders(build)
+    .flatMap((path) => (xcodeOutput(path) ? [path] : folders(path)))
+    .filter((path) => xcodeOutput(path) === kind && now - age(path) > ageMs);
+}
+
 /** When anything in a folder's top level was last written. */
 const lastWritten = (path: string) =>
   Math.max(
@@ -284,25 +297,8 @@ export function checkoutLeftovers(
     for (const path of paths) found.push({ path, what });
   };
   const build = join(checkout, 'apps', 'ios', 'build');
-  add(
-    'old iPhone builds',
-    oldEntries(
-      build,
-      KEEP.worktreeBuild,
-      now,
-      (name) => xcodeOutput(join(build, name)) === 'build',
-      lastBuilt,
-    ),
-  );
-  add(
-    'test results',
-    oldEntries(
-      build,
-      KEEP.results,
-      now,
-      (name) => xcodeOutput(join(build, name)) === 'results',
-    ),
-  );
+  add('old iPhone builds', oldOutput(build, 'build', KEEP.worktreeBuild, now));
+  add('test results', oldOutput(build, 'results', KEEP.results, now));
   add(
     'test results',
     oldEntries(join(checkout, '.review-shots'), KEEP.reports, now),

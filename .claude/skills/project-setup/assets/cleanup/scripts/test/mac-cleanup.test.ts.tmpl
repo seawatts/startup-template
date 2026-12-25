@@ -127,6 +127,7 @@ test('old builds and results go, and dependencies only from an idle worktree', (
   folder('tree/apps/ios/build/DerivedData', 3);
   folder('tree/apps/ios/build/old.xcresult', 3);
   folder('tree/apps/ios/build/new.xcresult', 1);
+  folder('tree/apps/ios/build/logs/deep.xcresult', 3);
   folder('tree/.review-shots/old', 15);
   folder('tree/.review-shots/new', 13);
   folder('tree/apps/web-app/.next', 8);
@@ -135,6 +136,7 @@ test('old builds and results go, and dependencies only from an idle worktree', (
   const always = [
     'tree/.review-shots/old',
     'tree/apps/ios/build/DerivedData',
+    'tree/apps/ios/build/logs/deep.xcresult',
     'tree/apps/ios/build/old.xcresult',
     'tree/apps/web-app/.next',
   ];

@@ -1,0 +1,18 @@
+---
+name: stress-tests
+description: Runs {{APP}}'s stress tests on new seeds and fixes what they find. Use for a scheduled stress run, before merging a change to code that has one, or when asked to stress test something.
+---
+
+# Stress tests
+
+Read [stress tests](../../../docs/agents/stress-tests.md) first.
+
+1. Fresh `origin/main`, `bun install --frozen-lockfile`, then `bun stress`. Run nothing else heavy beside it. A scheduled run uses new seeds each time by itself.
+2. Everything passed: save the date, the first seed and the count in project memory, and say nothing.
+3. For each broken rule, run its seed alone (`STRESS_SEED=<n>`). If it doesn't break again, the test itself uses the clock or chance outside its seed: fix that first.
+4. Decide whether the code or the rule is wrong, and write down why. Does it lose, repeat or leak anything a customer has? Then it is a `priority:p1` at least, and {{OWNER}} hears of it at once.
+5. Fix the cause, with a small ordinary test that fails without the fix. Run `bun stress --from <the first seed>` again, then once on new seeds.
+6. Ship it with [merge-pull-request](../merge-pull-request/SKILL.md), one bug at a time. One too big for this run becomes an issue with its seed.
+7. Asked to cover something new: agree on the rules that must hold before writing the cases, and add its row to the guide's table.
+
+Report what a customer would have noticed, not the seed.

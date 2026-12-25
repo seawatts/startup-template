@@ -1,0 +1,74 @@
+import { afterAll, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { seeded, seeds, shrink, stress } from '../../tooling/testing/src/stress';
+import { stressFiles } from '../stress';
+
+const root = mkdtempSync(join(tmpdir(), '{{SLUG}}-stress-test-'));
+afterAll(() => rmSync(root, { force: true, recursive: true }));
+
+test('a plain run uses the same few seeds, and one can be run again', () => {
+  expect(seeds(3, {})).toEqual([1, 2, 3]);
+  expect(seeds(3, { STRESS_CASES: '2', STRESS_FROM: '50' })).toEqual([50, 51]);
+  expect(seeds(3, { STRESS_CASES: '2', STRESS_SEED: '7' })).toEqual([7]);
+  expect(() => seeds(3, { STRESS_SEED: 'x' })).toThrow('STRESS_SEED');
+});
+
+test('the same seed makes the same choices, another seed others', () => {
+  const choices = (seed: number) => {
+    const random = seeded(seed);
+    return Array.from({ length: 50 }, () => random.int(1, 1000));
+  };
+  expect(choices(7)).toEqual(choices(7));
+  expect(choices(7)).not.toEqual(choices(8));
+  expect(Math.min(...choices(7))).toBeGreaterThanOrEqual(1);
+  expect(Math.max(...choices(7))).toBeLessThanOrEqual(1000);
+});
+
+test('a broken rule is named once, with the seed that repeats it', async () => {
+  const run = stress(
+    10,
+    (seed) => {
+      if (seed === 9) throw new Error('fell over');
+      return seed % 2 === 0
+        ? [
+            { detail: `case ${seed}`, rule: 'totals add up' },
+            { detail: 'again', rule: 'totals add up' },
+          ]
+        : [];
+    },
+    {},
+  );
+  const message = await run.then(
+    () => '',
+    (error: Error) => error.message,
+  );
+  expect(message).toContain('Broken: totals add up\n5 of 10 cases.');
+  expect(message).toContain('STRESS_SEED=2:\ncase 2');
+  expect(message).toContain('STRESS_SEED=9:');
+  expect(message).toContain('fell over');
+  await stress(3, () => [], {});
+});
+
+test('a failing case shrinks to the steps that matter', async () => {
+  const steps = Array.from({ length: 40 }, (_, index) => index);
+  const breaks = (left: number[]) => left.includes(3) && left.includes(31);
+  expect(await shrink(steps, breaks)).toEqual([3, 31]);
+});
+
+test("stress tests are found in every app and package, not in what's installed", () => {
+  for (const path of [
+    'packages/api/tests/orders.stress.test.ts',
+    'packages/api/tests/orders.test.ts',
+    'packages/api/node_modules/x/a.stress.test.ts',
+    'apps/web-app/src/cart.stress.test.ts',
+  ]) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), '');
+  }
+  expect(stressFiles(root)).toEqual([
+    'apps/web-app/src/cart.stress.test.ts',
+    'packages/api/tests/orders.stress.test.ts',
+  ]);
+});
