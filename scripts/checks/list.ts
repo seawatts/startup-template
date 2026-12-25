@@ -64,6 +64,7 @@ const rule = (own: (path: string) => boolean) => (path: string) => {
  * throwaway servers (tooling/testing/src/unit-env.ts).
  */
 const TESTS = [
+  './apps/chrome-extension',
   './apps/server',
   './apps/web-app',
   './packages/api',

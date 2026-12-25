@@ -71,5 +71,4 @@ Promotion gates, rollback and dependency bumps are in [releases.md](releases.md)
 
 ## Not moved yet
 
-- `apps/chrome-extension` still uses vitest; it is not built or typechecked.
 - Existing scripts and packages still import `node:fs`, `node:path` and `node:child_process`; move them when you touch them.

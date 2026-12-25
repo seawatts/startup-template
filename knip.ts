@@ -9,10 +9,8 @@ const config: KnipConfig = {
   ],
   ignoreDependencies: [
     // Used via postcss config, not direct imports
-    'postcss',
     'tailwindcss',
     '@tailwindcss/postcss',
-    // Types for the native module's React Native peer
     // The API server's workflow backend, loaded by name from
     // WORKFLOW_TARGET_WORLD (docs/agents/server.md)
     '@workflow/world-postgres',

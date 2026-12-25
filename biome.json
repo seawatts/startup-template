@@ -37,8 +37,7 @@
       "!**/coverage",
       "!**/.nyc_output",
       "!**/packages/ai",
-      "!**/.grit",
-      "!**/apps/chrome-extension/scripts/detect-obfuscation"
+      "!**/.grit"
     ]
   },
   "formatter": {
@@ -111,10 +110,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "apps/chrome-extension/postcss.config.js",
-        "apps/web-app/postcss.config.mjs"
-      ],
+      "includes": ["apps/web-app/postcss.config.mjs"],
       "linter": {
         "rules": {
           "performance": {
@@ -126,13 +122,10 @@
     },
     {
       "includes": [
-        "apps/chrome-extension/src/utils/existing-inputs/application/tests/mock-data/index.ts",
-        "apps/chrome-extension/src/utils/existing-inputs/readonly/tests/mock-data/index.ts",
         "apps/cli/src/components/form/index.ts",
         "apps/cli/src/guards/index.ts",
         "packages/analytics/src/components/index.ts",
         "packages/analytics/src/index.ts",
-        "packages/analytics/src/posthog/chrome-extension.tsx",
         "packages/email/src/templates/index.ts",
         "packages/logger/src/index.ts",
         "packages/stripe/src/guards/client.ts",
