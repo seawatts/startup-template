@@ -5,7 +5,7 @@
     "@t3-oss/env-core": "0.13.10",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "resend": "6.9.3",
+    "resend": "6.38.1",
     "zod": "catalog:"
   },
   "devDependencies": {

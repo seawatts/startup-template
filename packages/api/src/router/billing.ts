@@ -15,6 +15,7 @@ import { eq } from 'drizzle-orm';
 import type Stripe from 'stripe';
 import { z } from 'zod';
 import { protectedProcedure, publicProcedure } from '../orpc';
+import { storedSubscriptionStatus } from '../services/subscription-status';
 
 export const billingRouter = {
   // What the app's plan guards read (StripeProvider): the subscription flags
@@ -78,7 +79,9 @@ export const billingRouter = {
       await ctx.authDb
         .update(Orgs)
         .set({
-          stripeSubscriptionStatus: subscription.status,
+          stripeSubscriptionStatus: storedSubscriptionStatus(
+            subscription.status,
+          ),
         })
         .where(eq(Orgs.id, ctx.auth.orgId));
 
@@ -502,7 +505,9 @@ export const billingRouter = {
         await ctx.authDb
           .update(Orgs)
           .set({
-            stripeSubscriptionStatus: subscription.status,
+            stripeSubscriptionStatus: storedSubscriptionStatus(
+              subscription.status,
+            ),
           })
           .where(eq(Orgs.id, ctx.auth.orgId));
 
