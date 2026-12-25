@@ -11,8 +11,8 @@
  *   placeholder that cannot reach anything (`.invalid` hosts never
  *   resolve), replacing any real value that was loaded into the shell.
  *
- * Tests that need a real database belong in packages/integ-test or the
- * packages/db migration tests, which read their own URLs.
+ * Tests that need a real database read TEST_POSTGRES_URL and skip without
+ * it; under the checks this file makes that database (the end of the file).
  */
 
 const MODEL_PROVIDER_KEYS = [
@@ -31,6 +31,8 @@ for (const key of MODEL_PROVIDER_KEYS) {
 const PLACEHOLDER_ENV: Record<string, string> = {
   BETTER_AUTH_SECRET: 'unit-test-placeholder-secret-0000000000',
   BETTER_AUTH_URL: 'http://unit-test.invalid',
+  GOOGLE_CLIENT_ID: 'unit-placeholder',
+  GOOGLE_CLIENT_SECRET: 'unit-placeholder',
   NEXT_PUBLIC_APP_ENV: 'development',
   NEXT_PUBLIC_POSTHOG_HOST: 'http://posthog.unit-test.invalid',
   NEXT_PUBLIC_POSTHOG_KEY: 'phc_unit-placeholder',
@@ -61,4 +63,16 @@ if (servers.length > 0) {
       `Test process ${worker} has no Postgres: only ${servers.length} are up.`,
     );
   process.env.TEST_POSTGRES_ADMIN_URL = own;
+}
+
+// Test files that need a migrated database read TEST_POSTGRES_URL. On the
+// checks' throwaway servers, make one, reached as the real roles.
+const adminUrl = process.env.TEST_POSTGRES_ADMIN_URL;
+if (adminUrl && !process.env.TEST_POSTGRES_URL) {
+  const { prepareTestDatabase } = await import('{{SCOPE}}/db/test-database');
+  const { urlVariable } = await import('{{SCOPE}}/db/roles');
+  const urls = await prepareTestDatabase(adminUrl);
+  process.env.TEST_POSTGRES_URL = urls.web;
+  for (const job of ['auth', 'worker', 'migrator'] as const)
+    process.env[urlVariable[job]] = urls[job];
 }

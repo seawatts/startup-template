@@ -15,7 +15,8 @@ Stack: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind 4, shadcn/
 ## Working in a thread
 
 - Start from `origin/main`, work on a branch, commit with conventional subjects (`feat(web): …`; commitlint enforces it).
-- Run only the checks the change needs while you work, and the full set once before a push (`docs/agents/checks.md`). Never push with `--no-verify`; fix the cause.
+- Run only the checks the change needs while you work (`docs/agents/checks.md`). Merge with `bun premerge && git push && bun pr:merge <n>`: premerge merges main, renumbers new migrations and runs `scripts/checks/list.ts`, skipping a check whose files already passed; the pre-push hook scans for secrets and typechecks (`docs/agents/merging.md`). Never push with `--no-verify`; fix the cause.
+- Cloud sessions are prepared by `.claude/hooks/session-start.sh` (the pinned Bun, PostgreSQL on 54322 and `bun db:local` in the background); secrets found in the environment are unset and named, never used.
 - Before pushing a visible change, run the real app and look at every changed screen at desktop and 390px width in light and dark (layout, overflow, copy, empty and error states). Capture once per screen after the fixes, not after every edit.
 - Secrets live only in Infisical, never in environment variables, `.env` files committed to the repository, setup scripts, hooks or an exported shell; wrap the one command that needs them (`bun with-env`) and never print a value (`docs/agents/secrets.md`).
 - Replies lead with the result; say which checks actually ran.
