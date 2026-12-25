@@ -18,6 +18,8 @@ Run the smallest check that covers the change while you work, and the full set o
 
 - `bun typecheck` needs the generated Stripe billing ids. `bun typecheck:ci` builds them first; locally run `bun run build --filter @seawatts/stripe` once.
 - The pre-commit hook runs Biome on staged files, the commit-msg hook runs commitlint, and the pre-push hook runs the typecheck and the Infisical secret scan. Never bypass a hook with `--no-verify` or `LEFTHOOK=0`; fix the cause.
+- TypeScript is 7 (the Go compiler, pinned in the root `catalog`): about 5 times faster than 5.9 here and about half the memory (the web app checks in 1.8 s instead of 10.3 s). It has no JavaScript API, so a tool that imports `typescript` breaks on it: use a version that doesn't (Next.js 16.4 or later, knip 6 or later), and check a new tool before adding it. `baseUrl` is gone (write `paths` relative, `./src/*`), and unresolved side-effect imports are errors (`apps/web-app/src/css.d.ts` declares stylesheets).
+- Each project uses TypeScript's default four checkers. A project that reaches a large router can need far more memory per checker; if one runs out of memory, set `"checkers": 1` in its tsconfig and measure the time it costs (`tsc --noEmit --checkers <n>`).
 - Never run two heavy commands at once (a push and a full typecheck, two suites). Each one can take most of a small machine's memory, and a suite that dies with no failing test named was usually killed for memory: check before chasing a code cause.
 - One push when the change is done. Don't push per fix.
 - Pull requests run the Typecheck & Format workflow in GitHub Actions. Don't add Actions jobs without measuring their minutes.
