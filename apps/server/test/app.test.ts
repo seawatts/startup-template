@@ -63,3 +63,22 @@ test('unknown paths and workflow routes without a bundle are 404', async () => {
     (await call('/.well-known/workflow/v1/flow', { method: 'POST' })).status,
   ).toBe(404);
 });
+
+test('AI apps find how to sign in, and a bad registration is refused', async () => {
+  const server = (await (
+    await call('/.well-known/oauth-authorization-server')
+  ).json()) as { token_endpoint: string };
+  expect(server.token_endpoint).toEndWith('/api/oauth/token');
+  const resource = await call('/.well-known/oauth-protected-resource/api/mcp');
+  expect(((await resource.json()) as { resource: string }).resource).toEndWith(
+    '/api/mcp',
+  );
+  const mcp = await call('/api/mcp', { method: 'POST' });
+  expect(mcp.headers.get('www-authenticate')).toContain('resource_metadata=');
+  const registered = await call('/api/oauth/register', {
+    body: JSON.stringify({ redirect_uris: ['ftp://nope'] }),
+    headers: { 'content-type': 'application/json' },
+    method: 'POST',
+  });
+  expect(registered.status).toBe(400);
+});

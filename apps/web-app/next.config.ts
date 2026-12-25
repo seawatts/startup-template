@@ -27,6 +27,10 @@ export default withWorkflow({
         beforeFiles: [
           { destination: `${api}/api/:path*`, source: '/api/:path*' },
           { destination: `${api}/s/:code`, source: '/s/:code' },
+          {
+            destination: `${api}/.well-known/:path(oauth-.*)`,
+            source: '/.well-known/:path(oauth-.*)',
+          },
         ],
         fallback: [],
       };

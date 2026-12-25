@@ -1,6 +1,6 @@
 # The API server
 
-`apps/server` runs the whole API as one long-running Bun process: the signed-in app's API (`/api/rpc`), the public REST API and OpenAPI (`/api/v1`), MCP (`/api/mcp`), sign-in (`/api/auth`), short links, the Stripe webhook, and the workflows behind events and schedules. It is for a machine of our own (seacloud, a container, a VM) with Postgres beside it. Vercel stays the other host: the web app's route files answer the same paths there.
+`apps/server` runs the whole API as one long-running Bun process: the signed-in app's API (`/api/rpc`), the public REST API and OpenAPI (`/api/v1`), MCP (`/api/mcp`) and its OAuth endpoints (`/api/oauth/*`, `/.well-known/oauth-*`), sign-in (`/api/auth`), short links, the Stripe webhook, and the workflows behind events and schedules. It is for a machine of our own (seacloud, a container, a VM) with Postgres beside it. Vercel stays the other host: the web app's route files answer the same paths there.
 
 ## One set of handlers, two hosts
 

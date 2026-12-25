@@ -58,6 +58,7 @@ export const productEventFor: Record<string, Tracked | Untracked> = {
   'billing.createBillingPortalSession': { event: 'billing_portal_opened' },
   'billing.createCheckoutSession': { event: 'checkout_started' },
   'billing.reactivateSubscription': { event: 'subscription_reactivated' },
+  'connectedApps.allow': { event: 'connected_app_allowed' },
   'links.create': {
     event: 'link_created',
     properties: (input) => ({ custom_code: input.code != null }),

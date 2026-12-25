@@ -14,6 +14,11 @@ export const productEvents = {
   api_key_visibility_toggled: ['visible'],
   billing_portal_opened: [],
   checkout_started: [],
+  // AI apps connected over OAuth (packages/api services/connected-apps.ts).
+  connected_app_allowed: [],
+  connected_app_connected: [],
+  connected_app_disconnected: ['reason'],
+  connected_app_token_refused: ['grant_type', 'error'],
   link_created: ['custom_code'],
   link_deleted: [],
   link_updated: ['active'],

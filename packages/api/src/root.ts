@@ -3,6 +3,7 @@ import { apiKeyUsageRouter } from './router/api-key-usage';
 import { apiKeysRouter } from './router/api-keys';
 import { authRouter } from './router/auth';
 import { billingRouter } from './router/billing';
+import { connectedAppsRouter } from './router/connected-apps';
 import { linksRouter } from './router/links';
 import { operatorRouter } from './router/operator';
 import { orgRouter } from './router/org';
@@ -17,6 +18,7 @@ export const appRouter = {
   apiKeyUsage: apiKeyUsageRouter,
   auth: authRouter,
   billing: billingRouter,
+  connectedApps: connectedAppsRouter,
   links: linksRouter,
   operator: operatorRouter,
   org: orgRouter,

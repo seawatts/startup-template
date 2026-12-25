@@ -32,6 +32,9 @@ export const sessionOnly: Record<string, string> = {
   'billing.getUsageInfo': 'Payment details stay in the signed-in app.',
   'billing.reactivateSubscription':
     'A billing decision a signed-in person makes.',
+  'connectedApps.allow':
+    'A person lets an AI app in on the consent page; a key must not.',
+  'connectedApps.read': 'Part of the consent page.',
   'operator.access': 'The app asks whether to show the Internal link.',
   'operator.organization': 'Staff only, across customers; never by API key.',
   'operator.organizations': 'Staff only, across customers; never by API key.',
