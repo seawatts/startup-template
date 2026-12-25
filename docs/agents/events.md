@@ -30,18 +30,22 @@ A handler:
 - reads the rows as they are now, not as the event described them;
 - stays thin: logic lives in a service in `packages/api`, loaded inside the handler.
 
-## Later is a workflow that sleeps
+## Later is a schedule
 
-A time-based effect is one workflow per subject, started when the data it depends on is written. It sleeps until the moment, reads its data again when it wakes, acts or sleeps again, and ends.
+Work due on a date (an expiry, a trial's end, a reminder day) is a schedule per subject (`packages/api/src/schedules/`): a row in `schedules` and a chain of workflow runs that sleeps until the date, reads the facts again when it wakes, does the work and asks when it is due next.
 
-- A run stays on the release (deployment) that started it. No run sleeps longer than a week: it wakes, and if its moment has not come it starts the next run on the latest deployment (`start(…, { deploymentId: 'latest' })`) and ends, so an old release only hands over. The workflow's name, file and arguments are that hand-over's contract: change them like an API.
-- Every chain has a token that names the live one. Replacing a schedule starts a new chain with a new token; a run holding an older token stops at its next wake. Use the scheduled time itself when it identifies the schedule, or a token column on a schedules row when it does not.
+- Add the kind to `schedules/kinds.ts`, and in `schedules/run.ts` give it two functions. `due` returns when each subject is next due, read from the subject's own rows so the date has one source. `run` does the work for one subject inside the schedule's transaction; slow work (a model, another system, an event to publish after commit) is `work` instead, which runs outside any transaction. Both are idempotent.
+- Every save that can move the date publishes an event whose handler calls `syncSchedules(organizationId, kind)`. It writes, moves or removes the rows and starts a chain for each new one. Such a handler goes in `inlineHandlers` (`workflows/event-handlers.ts`): it runs where the event was published, and an event with nothing else to do starts no workflow. One that fails goes to the workflow and its retries.
+- The row's token names the live chain. An earlier date writes a new token and starts a new chain, and a run holding an older token stops at its next wake. A later date keeps the chain, which wakes, sees the date ahead and sleeps again.
+- A run stays on the release (deployment) that started it. No run sleeps longer than a week (`scheduleHopMs`): after the sleep it starts the next run with `deploymentId: 'latest'` and ends, so an old release only hands over. The workflow's name, file and arguments (`scheduleWorkflow`, `workflows/schedules.ts`) are that hand-over's contract: change them like an API.
+- Every wake stamps `startedAt`, the chain's last sign of life. The cron's reconciliation (`/api/cron/schedules`, `reconcileSchedules`) starts a schedule no host started (a script, a seed) and restarts a chain that has been silent for a day past its date or its week, reporting that as `WORKFLOW_RUN_LOST`. The usual cause is a deleted deployment ([releases.md](releases.md#deployments-carry-sleeping-runs)).
+- Tests have no workflows: `syncSchedules(…, null)` writes the rows, then `runDueSchedules(organizationId, now)` does what is due at a given time (`packages/api/tests/schedules.test.ts`).
 
-The example: `apiKeys.create` and `apiKeys.update` publish `apiKey.expirySet`; its handler starts `apiKeyExpiryWorkflow` (`workflows/api-key-expiry.ts`) with the key and the expiry it was scheduled for. The run sleeps until the expiry, a week at most, and switches the key off through `expireApiKeyIfDue`. Moving the expiry starts a new chain; the old one wakes, sees the key expires at another time (`nextExpiryWake`) and stops. The switch-off itself matches only a key that is still on and due.
+The example: `apiKeys.create` and `apiKeys.update` publish `apiKey.expirySet`; its inline handler syncs the `apiKeys.expiry` schedule. When the key is due its chain calls `expireApiKeyIfDue`, which matches only a key that is still on and due, and publishes `apiKey.expired`.
 
 ## Crons, triggers
 
-- A cron is for truly periodic work (a digest at a local time, polling a vendor, expiring what nobody answered, a warm ping).
+- A cron is for truly periodic work (a digest at a local time, polling a vendor, expiring what nobody answered) and for backstops. Nothing may wait on a cron for less than its interval: the template's runs once a day on Vercel's free plan; work due sooner is an event or a schedule.
 - A pass that re-derives what a save already knew ("find the rows that changed") is a sweep. Publish an event from the save instead.
 - A reconciliation may back the events up, at most once a day: it repairs what it finds and reports every repair as an error, because a repair means an event path is broken.
 - Keep business logic out of database triggers and `pg_cron`: it cannot be tested, retried or seen with the rest.

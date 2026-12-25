@@ -28,6 +28,13 @@
       "tag": "0003_links",
       "version": "7",
       "when": 1794802920252
+    },
+    {
+      "breakpoints": true,
+      "idx": 4,
+      "tag": "0004_schedules",
+      "version": "7",
+      "when": 1798228320933
     }
   ],
   "version": "7"

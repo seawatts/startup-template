@@ -34,6 +34,10 @@ type Result = { entry: string; externals: External[]; error?: string };
 
 const builtins = new Set(builtinModules);
 
+// A bare package name with an optional subpath; anything else the pattern
+// catches (an error message passed to a call named `x`) is not a package.
+const packageName = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(\/[\w./-]+)?$/;
+
 export type External = {
   /** How the chunk asks: `import()` or `require()`. */
   how: 'import' | 'require';
@@ -50,7 +54,7 @@ export function externalPackages(chunk: string): External[] {
   const found = new Map<string, External>();
   for (const [, letter, name = ''] of chunk.matchAll(/\.([xy])\("([^"]+)"/g)) {
     if (name.startsWith('node:') || name.startsWith('next/')) continue;
-    if (builtins.has(name)) continue;
+    if (builtins.has(name) || !packageName.test(name)) continue;
     const how = letter === 'y' ? 'import' : 'require';
     found.set(`${how}:${name}`, { how, name });
   }
@@ -107,11 +111,19 @@ const requireHere = createRequire(__filename);
 })().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
 `;
 
+// Instrumentation is not a function of its own: the host runs it inside each
+// route function, with that function's traced files beside it. So it loads
+// with a route's trace too, and a package only routes trace (Workflow's jose)
+// does not read as missing.
+const hostOfInstrumentation = join(server, 'app/api/health/route.js.nft.json');
+
 async function check(trace: string): Promise<Result> {
   const entry = relative(app, trace.replace(/\.nft\.json$/, ''));
   const into = await mkdtemp(join(tmpdir(), 'traced-function-'));
   try {
     const paths = await materialise(trace, into);
+    if (entry.endsWith('instrumentation.js'))
+      paths.push(...(await materialise(hostOfInstrumentation, into)));
     const chunks = paths.filter(
       (path) => path.startsWith(join(server, 'chunks')) && path.endsWith('.js'),
     );

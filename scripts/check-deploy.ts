@@ -28,6 +28,7 @@ const probes: Probe[] = [
     path: '/api/webhooks/stripe',
   },
   { expect: [401], kind: 'cron', path: '/api/cron/warm' },
+  { expect: [401], kind: 'schedule cron', path: '/api/cron/schedules' },
   { expect: [401], kind: 'oRPC', path: '/api/rpc/__warm' },
   { expect: [200], kind: 'REST catalog', path: '/api/v1' },
   { expect: [200], kind: 'OpenAPI document', path: '/api/v1/openapi.json' },
