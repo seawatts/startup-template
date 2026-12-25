@@ -5,7 +5,7 @@
 import path from 'node:path';
 
 const port = Number(process.env.PORT ?? 3200);
-const apiUrl = process.env.API_URL ?? 'http://localhost:3100';
+const apiUrl = process.env.API_URL ?? 'http://localhost:3001';
 const clientDir = path.join(import.meta.dir, 'dist/client');
 const serverEntry = './dist/server/server.js';
 const { default: app } = (await import(serverEntry)) as {

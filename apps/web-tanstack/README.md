@@ -9,6 +9,8 @@ The page components are not copied. `~` points at `apps/web-app/src`, and the Ne
 
 ## Results (2026-12-25, 4-core cloud container, local Postgres)
 
+Measured while the API still ran inside the Next app; this app now talks to the standalone Bun API server in `apps/server`, so it runs with no Next.js at all.
+
 Builds and dev servers, from cold:
 
 | | Next.js 16.4 | TanStack Start 1.170 |
@@ -54,10 +56,12 @@ Notes:
 ```sh
 bun db:local --admin <local postgres url>        # roles, migrations, URLs
 . ./.env.database.local
-# build and start the Next app on :3100 (it also serves the API)
+# the standalone Bun API server on :3001, trusting this app's origin
+APP_URL=http://localhost:3200 bun run --cwd apps/server dev
+# build and start the Next app on :3100
 cd apps/web-app && bun run build && bun --bun next start -p 3100
-# build and start this app on :3200 (proxies /api to API_URL)
-cd apps/web-tanstack && bun run build && API_URL=http://localhost:3100 bun run start
+# build and start this app on :3200 (proxies /api to API_URL, default :3001)
+cd apps/web-tanstack && bun run build && bun run start
 # a signed-in person with five links, then the timing
 COMPARE_COOKIE=$(bun apps/web-tanstack/scripts/person.ts) bun apps/web-tanstack/scripts/compare.ts
 ```

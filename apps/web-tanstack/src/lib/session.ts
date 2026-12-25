@@ -2,7 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { getRequestHeader } from '@tanstack/react-start/server';
 
 const apiUrl = () =>
-  globalThis.process?.env?.API_URL ?? 'http://localhost:3100';
+  globalThis.process?.env?.API_URL ?? 'http://localhost:3001';
 
 // The signed-in check in front of /app, like the Next app's proxy: a
 // request with no session cookie goes to sign-in without a lookup; one with

@@ -28,7 +28,7 @@ await auth`insert into ${t('session')} (id, token, "userId", "expiresAt", "activ
 const cookie = encodeURIComponent(
   `${token}.${createHmac('sha256', required('BETTER_AUTH_SECRET')).update(token).digest('base64')}`,
 );
-const api = process.env.API_URL ?? 'http://localhost:3100';
+const api = process.env.API_URL ?? 'http://localhost:3001';
 for (const n of [1, 2, 3, 4, 5]) {
   const response = await fetch(`${api}/api/rpc/links/create`, {
     body: JSON.stringify({
