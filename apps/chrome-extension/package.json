@@ -1,62 +1,32 @@
 {
-  "author": "Seawatts, Inc.",
   "dependencies": {
+    "@seawatts/sdk": "workspace:*",
     "@seawatts/ui": "workspace:*",
-    "plasmo": "0.90.5",
-    "tsx": "4.21.0"
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
-  "description": "YC vibe-check: Use AI to auto-fill your application, get expert advice, and practice for interviews to secure funding",
+  "description": "Make a short link from the page you are on.",
   "devDependencies": {
     "@seawatts/tsconfig": "workspace:*",
-    "@types/node": "25.4.0",
-    "concurrently": "9.2.1",
-    "postcss": "8.5.8",
-    "rimraf": "6.1.3",
-    "typescript": "catalog:"
-  },
-  "displayName": "YC vibe-check: apply with ai",
-  "manifest": {
-    "host_permissions": [
-      "https://apply.ycombinator.com/*",
-      "http://localhost/*",
-      "https://clerk.seawatts.ai/*",
-      "https://immortal-koi-31.clerk.accounts.dev/*",
-      "https://app.seawatts.ai/*",
-      "https://*.s3.us-west-2.amazonaws.com/*"
-    ],
-    "key": "$CRX_KEY",
-    "permissions": [
-      "cookies",
-      "storage"
-    ],
-    "web_accessible_resources": [
-      {
-        "extension_ids": [
-          "$CRX_ID"
-        ],
-        "matches": [
-          "<all_urls>"
-        ],
-        "resources": [
-          "tabs/welcome.html",
-          "tabs/account.html",
-          "tabs/changelog.html"
-        ]
-      }
-    ]
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@wxt-dev/module-react": "1.2.2",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "wxt": "0.21.5"
   },
   "name": "@seawatts/chrome-extension",
   "private": true,
   "scripts": {
-    "build.skip": "plasmo build",
-    "clean": "git clean -xdf .vite .turbo node_modules .plasmo build",
-    "detect-obfuscation": "tsx ./scripts/detect-obfuscation/index.ts",
-    "dev.skip": "concurrently \"nodemon --watch build/chrome-mv3-dev/_empty*.js --exec rimraf build/chrome-mv3-dev/_empty* \" \"plasmo dev\"",
-    "package": "plasmo package",
-    "postbuild": "rimraf build/chrome-mv3-prod/_empty*",
-    "test": "vitest",
-    "typecheck.skip": "tsc --noEmit"
+    "build": "wxt build",
+    "clean": "git clean -xdf .output .turbo .wxt node_modules",
+    "dev": "wxt",
+    "postinstall": "wxt prepare",
+    "test": "bun test",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "zip": "wxt zip"
   },
   "type": "module",
-  "version": "1.1.0"
+  "version": "2.0.0"
 }

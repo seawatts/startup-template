@@ -57,7 +57,7 @@ dist/
 apps/cli/bin
 apps/cli/certificates
 
-.plasmo
+.wxt
 # playwright
 test-results/
 playwright-report/

@@ -1,13 +1,9 @@
 {
   "compilerOptions": {
-    "jsx": "preserve",
-    "lib": ["es2022", "dom", "dom.iterable"],
-    "paths": {
-      "~/*": ["./src/*"]
-    },
-    "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo.json"
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["bun"]
   },
-  "exclude": ["node_modules", "build", "assets", "scripts"],
-  "extends": "@seawatts/tsconfig/base.json",
-  "include": [".", ".plasmo/index.d.ts", "sst-env.d.ts"]
+  "extends": ["@seawatts/tsconfig/base.json", "./.wxt/tsconfig.json"],
+  "include": ["entrypoints", "src", "wxt.config.ts", ".wxt/wxt.d.ts"]
 }

@@ -58,8 +58,6 @@ The package includes PostHog client and server-side integrations for various env
 
 - **Client**: `@seawatts/analytics/posthog/client`
 - **Server**: `@seawatts/analytics/posthog/server`
-- **Chrome Extension**: `@seawatts/analytics/posthog/chrome-extension`
-- **VS Code Extension**: `@seawatts/analytics/posthog/vscode`
 
 ## Analytics Providers
 
