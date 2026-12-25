@@ -32,7 +32,7 @@ import {
 } from 'node:fs';
 import { availableParallelism, homedir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
-import { takeSlot } from '../../../scripts/mac-slots';
+import { takeSlot, waitTurn } from '../../../scripts/mac-slots';
 
 /** Where the lane locks, the lane checkouts and the run log live. */
 export const QUEUE_DIR =
@@ -548,6 +548,18 @@ export async function acquire(
     pid: process.pid,
     started: queued,
   };
+  const ask = {
+    // Every project on the Mac sees this, so never a whole command line.
+    job: /^bun (ios:[\w-]+)/.exec(command)?.[1] ?? 'ios:locked',
+    later: process.env.GITHUB_EVENT_NAME === 'schedule',
+    person: options.person,
+    project: '{{SLUG}}',
+    quick: options.quick,
+    since: queued,
+  };
+  // The nightly suite waits its turn first, so that it keeps no lane from
+  // others meanwhile.
+  if (ask.later) await waitTurn(ask);
   let announced = false;
   let lane = 0;
   while (lane === 0) {
@@ -624,14 +636,7 @@ export async function acquire(
   await stopLeftovers(lane, dir);
   // Other projects build on this Mac too, so the run also waits for a slot in
   // the line they all share. It gives the slot back as it ends.
-  await takeSlot({
-    job: command,
-    later: process.env.GITHUB_EVENT_NAME === 'schedule',
-    person: options.person,
-    project: '{{SLUG}}',
-    quick: options.quick,
-    since: queued,
-  });
+  await takeSlot(ask);
   started = Date.now();
   return lane;
 }

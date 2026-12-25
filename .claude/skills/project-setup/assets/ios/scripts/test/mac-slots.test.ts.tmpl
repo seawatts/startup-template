@@ -240,6 +240,90 @@ describe('the program', () => {
     expect(status(dir).recent.map((r) => r.how)).toEqual(['done']);
   }, 30_000);
 
+  const script = (dir: string, body: string, env = {}) =>
+    Bun.spawn(
+      [
+        process.execPath,
+        '-e',
+        `const { takeSlot, waitTurn } = await import(${JSON.stringify(join(import.meta.dir, '../mac-slots.ts'))});
+        const dir = ${JSON.stringify(dir)}; ${body}`,
+      ],
+      { env: { ...process.env, ...env }, stderr: 'pipe', stdout: 'pipe' },
+    );
+
+  test("a job goes on when the program can't be installed", async () => {
+    const file = join(fresh(), 'file');
+    writeFileSync(file, '');
+    const job = script(
+      join(file, 'slots'),
+      'await takeSlot({ job: "j", project: "a" }, dir); console.log("on");',
+    );
+    expect(await job.exited).toBe(0);
+    expect(await new Response(job.stdout).text()).toBe('on\n');
+  }, 30_000);
+
+  test('a job whose patience has run out starts and counts', async () => {
+    const dir = fresh();
+    const job = run(dir, 'a', 'sleep', '60');
+    await until(() => running(dir).includes('a'));
+    const ask = ['--project', 'b', '--job', 'j', '--patience', '500'];
+    const next = start(dir, 'run', ...ask, '--', 'true');
+    // It waited its time out, started, and counted as running.
+    expect(await next.exited).toBe(0);
+    expect(status(dir).recent.map((r) => r.project)).toEqual(['b']);
+    job.kill('SIGTERM');
+    await job.exited;
+  }, 30_000);
+
+  test("the program sees none of the job's keys", async () => {
+    const dir = fresh();
+    writeFileSync(
+      join(dir, 'mac-slots.ts'),
+      `export const VERSION = ${VERSION + 1};
+      console.log(Object.keys(process.env).sort().join());`,
+    );
+    const job = script(
+      dir,
+      'await takeSlot({ job: "j", project: "a" }, dir);',
+      {
+        SECRET_KEY: 'x',
+      },
+    );
+    const seen = await new Response(job.stdout).text();
+    expect(seen).toContain('MAC_SLOTS_DIR');
+    expect(seen).not.toContain('SECRET_KEY');
+  }, 30_000);
+
+  test('the program finds another Bun when its own is gone', async () => {
+    const dir = fresh();
+    const text = readFileSync(program(dir), 'utf8');
+    writeFileSync(
+      program(dir),
+      text.replace(process.execPath, '/nonexistent/bun'),
+    );
+    const bin = join(process.execPath, '..');
+    const child = Bun.spawn([program(dir), 'status'], {
+      env: { MAC_SLOTS_DIR: dir, PATH: `${bin}:/usr/bin:/bin` },
+      stdout: 'ignore',
+    });
+    expect(await child.exited).toBe(0);
+  }, 30_000);
+
+  test('a turn is waited for and takes no slot', async () => {
+    const dir = fresh();
+    const first = run(dir, 'a', 'sleep', '60');
+    await until(() => running(dir).includes('a'));
+    const next = script(
+      dir,
+      'await waitTurn({ job: "j", later: true, project: "b" }, dir);',
+    );
+    await until(() => status(dir).waiting.length === 1);
+    first.kill('SIGTERM');
+    expect(await next.exited).toBe(0);
+    expect(status(dir)).toMatchObject({ running: [], waiting: [] });
+    expect(status(dir).recent.map((r) => r.project)).toEqual(['a']);
+  }, 30_000);
+
   test('an older copy never replaces a newer one', () => {
     const dir = fresh();
     expect(install(dir)).toBe(false);
