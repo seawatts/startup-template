@@ -1,4 +1,5 @@
 import { waitUntil } from '@vercel/functions';
+import { productEventWeight } from './event-budget';
 import {
   type ProductEventName,
   type ProductEventProperties,
@@ -31,10 +32,17 @@ type Sent = {
 };
 type Sink = (event: Sent) => void | Promise<void>;
 
-// Tests replace the sender to see what would be sent.
+// Tests replace the sender to see what would be sent. A test sink skips the
+// per-event budget (a suite captures many events in one process) unless the
+// test asks for it.
 let sink: Sink | null = null;
-export function sendProductEventsTo(next: Sink | null) {
+let budgetInSink = false;
+export function sendProductEventsTo(
+  next: Sink | null,
+  options: { budget?: boolean } = {},
+) {
   sink = next;
+  budgetInSink = options.budget ?? false;
 }
 
 async function send(event: Sent) {
@@ -48,6 +56,16 @@ async function send(event: Sent) {
 export function captureProductEvent<Name extends ProductEventName>(
   input: ProductEvent<Name>,
 ) {
+  // Past its budget an event is kept 1 in N and carries N (event-budget.ts).
+  const weight = sink && !budgetInSink ? 1 : productEventWeight(input.event);
+  if (weight === 0) return Promise.resolve();
+  const properties = productEventProperties(input.event, input.properties);
+  // A caller that already sampled (a webhook kept 1 in 100) passes its rate;
+  // the budget's multiplies it.
+  const earlier =
+    typeof properties.sample_rate === 'number' && properties.sample_rate > 1
+      ? properties.sample_rate
+      : 1;
   const sent: Sent = {
     distinctId:
       input.userId ??
@@ -57,8 +75,9 @@ export function captureProductEvent<Name extends ProductEventName>(
       ? { groups: { organization: input.organizationId } }
       : {}),
     properties: {
-      ...productEventProperties(input.event, input.properties),
+      ...properties,
       surface: input.surface,
+      ...(earlier * weight > 1 ? { sample_rate: earlier * weight } : {}),
       // An event with no person behind it creates no person profile.
       ...(input.userId ? {} : { $process_person_profile: false }),
     },

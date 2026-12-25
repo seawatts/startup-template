@@ -12,6 +12,7 @@ How the app is watched in production and measured in development. CLAUDE.md keep
 - Each report carries `service` (web, worker, bot), `area` (`rpc.badges.list`, `cron.digest`, `discord.voice`), `release` (git sha), a short machine `code` (`TIMEOUT`, `WRITE_IN_READ`, `PROVIDER_429`) and in-app stack frames (upload source maps; mark library frames as not in-app).
 - Group by service + area + type + code, so one cause is one group and a new group means something new broke.
 - A daily triage routine files the new error groups as issues and asks for a fix thread for each ([error-triage.md](error-triage.md)).
+- Report with `reportServerError(error, { area, code, service })` (`@seawatts/analytics/errors`): one `server.error` JSON line in the runtime log and one PostHog exception grouped by `service:area:type:code`. Requests that throw report through `onRequestError` in `instrumentation.ts`, grouped by route pattern.
 - Expected outcomes (validation errors, not found, forbidden) are not errors. Report them as events if they matter.
 - A read that writes reports itself as `write_in_read` ([events.md](events.md)).
 - A procedure or job still running near the platform's time limit reports itself as a timeout, because the platform's kill skips your catch.
@@ -54,6 +55,13 @@ How the app is watched in production and measured in development. CLAUDE.md keep
 ## Delivery is verified
 - A test drives each declared event's trigger and asserts the event was captured (a fake capture client in tests).
 - A daily check lists key events with zero volume in the last day that normally have some, and alerts.
+
+## Volume caps
+PostHog's free tier is the budget, and one flood can spend a month of it in a day. Each server keeps two budgets in memory (per process; shared counting would put a database write on every event):
+- Product events (`packages/analytics/src/event-budget.ts`): per event name, the first 500 an hour go whole, then 1 in 100; after 5,000 sent of one event in a UTC day, 1 in 1,000.
+- Server exceptions (`packages/analytics/src/exception-budget.ts`): per error group, the first 5 an hour go whole, then 1 in 100 (counted, so the weight is exact); after 300 sent in a day each group sends its first and then 1 in 1,000; after 600, even groups that change every time are sampled. A new group always shows at once.
+- Webhooks (`apps/web-app/src/server/webhook-received.ts`): every delivery is a `webhook_received` event, but ignored types and refused signatures are kept 1 in 100.
+- Everything kept from a sample carries `sample_rate`. Count with `sum(coalesce(toFloat(properties.sample_rate), 1))`, never `count()`. PostHog's project and per-issue rate limits are the cap across servers. Test sinks skip the event budget unless a test passes `{ budget: true }`.
 
 ## Alerts and dashboards
 - Declare alerts, insights and dashboards in a script in the repo, applied with a scoped API key and matched by name, so a rerun updates and never duplicates; never build them by hand. A test fails when a monitor reads an event the catalog doesn't declare.

@@ -1,8 +1,8 @@
 {
   "dependencies": {
-    "@ai-sdk/openai": "3.0.41",
     "@clack/prompts": "1.1.0",
-    "ai": "6.0.116",
+    "@seawatts/ai": "workspace:*",
+    "ai": "7.0.109",
     "picocolors": "1.1.1",
     "zod": "catalog:"
   },

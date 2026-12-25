@@ -28,7 +28,6 @@ import {
 import {
   describeOutside,
   elapsedMs,
-  hasRoom,
   holderAlive,
   isArchive,
   isOutdatedRuntime,
@@ -39,7 +38,6 @@ import {
   lanesFor,
   leftoverRuns,
   MAX_LANES,
-  OUTSIDE_WAIT_MS,
   outsideBuilds,
   pidReused,
   queueDeviceName,
@@ -49,6 +47,7 @@ import {
   summarizeRuns,
   syncTree,
 } from '../../apps/ios/scripts/simulator-queue';
+import { status as slots } from '../mac-slots';
 
 const ROOT = join(import.meta.dir, '../..');
 const now = Date.now();
@@ -187,6 +186,7 @@ test('every command that builds or boots waits in the queue', () => {
   expect(source).toContain('await acquire(command, options);');
   const release = readFileSync(join(ROOT, 'scripts/ios-release.ts'), 'utf8');
   expect(release).toContain('await acquire(');
+  expect(release).toContain('await takeSlot(');
 });
 
 function takeScript(dir: string, lane?: number): string {
@@ -204,7 +204,13 @@ function take(dir: string, timeout?: number, lane?: number) {
   return spawnSync(process.execPath, [takeScript(dir, lane)], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, {{ENV}}_IOS_LANES: '2', PATH: '/nonexistent' },
+    env: {
+      ...process.env,
+      {{ENV}}_IOS_LANES: '2',
+      // Never the line the Mac's real jobs stand in.
+      MAC_SLOTS_DIR: join(dir, 'slots'),
+      PATH: '/usr/bin:/bin',
+    },
     timeout,
   });
 }
@@ -242,6 +248,10 @@ test('a run takes over a lane whose holder is gone, then frees it and logs', () 
   expect(run.stdout).toContain('Taking over the simulator lock of lane 1');
   expect(run.stdout).toContain('held lane 1');
   expect(existsSync(laneLock(1, dir))).toBe(false);
+  // It also stood in the line every project on the Mac shares.
+  expect(slots(join(dir, 'slots')).recent).toMatchObject([
+    { how: 'done', job: 'ios:locked', project: '{{SLUG}}' },
+  ]);
   const [logged] = readRuns(dir);
   expect(logged).toMatchObject({ code: 0, command: 'fixture', lane: 1 });
   expect(logged?.source).toBe(
@@ -457,18 +467,6 @@ test("a run waits for a build outside the queue, never for an archive or a lane'
     },
   ];
   expect(outsideBuilds(list, new Set([10]))).toEqual([30]);
-});
-
-test('waiting for an outside build holds a lane for two minutes at most', () => {
-  expect(OUTSIDE_WAIT_MS).toBeLessThanOrEqual(2 * 60 * 1000);
-});
-
-test('a run starts beside an outside build while the Mac has room', () => {
-  // This run's lane and one outside build on a six-lane Mac.
-  expect(hasRoom(1, 1, 6)).toBe(true);
-  expect(hasRoom(5, 1, 6)).toBe(true);
-  expect(hasRoom(6, 1, 6)).toBe(false);
-  expect(hasRoom(1, 1, 1)).toBe(false);
 });
 
 test('the log says what an outside build is, not its whole command line', () => {

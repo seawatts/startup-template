@@ -36,6 +36,17 @@ export const productEvents = {
   ],
   subscription_canceled: [],
   subscription_reactivated: [],
+  // One per inbound webhook delivery, ignored and refused ones included, so
+  // a provider that starts or stops sending something shows. Routine and
+  // refused deliveries are kept 1 in 100 and carry `sample_rate`.
+  webhook_received: [
+    'source',
+    'event_type',
+    'outcome',
+    'status',
+    'duration_ms',
+    'sample_rate',
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ProductEventName = keyof typeof productEvents;

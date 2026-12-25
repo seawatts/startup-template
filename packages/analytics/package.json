@@ -2,7 +2,6 @@
   "dependencies": {
     "@clerk/chrome-extension": "3.1.0",
     "@seawatts/auth": "workspace:*",
-    "@seawatts/logger": "workspace:*",
     "@seawatts/ui": "workspace:*",
     "@t3-oss/env-nextjs": "catalog:",
     "@vercel/analytics": "1.6.1",
@@ -28,10 +27,12 @@
     "./browser-event": "./src/browser-event.ts",
     "./capture": "./src/capture.ts",
     "./components": "./src/components/index.ts",
+    "./errors": "./src/errors.ts",
+    "./event-budget": "./src/event-budget.ts",
+    "./exception-budget": "./src/exception-budget.ts",
     "./posthog/chrome-extension": "./src/posthog/chrome-extension.tsx",
     "./posthog/client": "./src/posthog/client.tsx",
     "./posthog/server": "./src/posthog/server.ts",
-    "./posthog/vscode": "./src/posthog/vscode.ts",
     "./product-events": "./src/product-events.ts"
   },
   "license": "MIT",

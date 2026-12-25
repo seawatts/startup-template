@@ -1,3 +1,4 @@
+import { reportServerError } from '@seawatts/analytics/errors';
 import { authDb } from '@seawatts/db/auth-client';
 import type { stripeSubscriptionStatusEnum } from '@seawatts/db/schema/enums';
 import { Orgs } from '@seawatts/db/schema/organizations';
@@ -5,8 +6,24 @@ import { constructWebhookEvent } from '@seawatts/stripe';
 import { eq } from 'drizzle-orm';
 import { type NextRequest, NextResponse } from 'next/server';
 import type Stripe from 'stripe';
+import { recordWebhook, type WebhookHandling } from '~/server/webhook-received';
+
+type Delivery = { handling: WebhookHandling; type?: string };
 
 export async function POST(req: NextRequest) {
+  const started = performance.now();
+  const delivery: Delivery = { handling: 'handled' };
+  const response = await receive(req, delivery);
+  recordWebhook({
+    ...delivery,
+    source: 'stripe',
+    started,
+    status: response.status,
+  });
+  return response;
+}
+
+async function receive(req: NextRequest, delivery: Delivery) {
   // Get the webhook signature from headers
   const signature = req.headers.get('stripe-signature');
 
@@ -17,13 +34,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let event: Stripe.Event;
   try {
-    // Get the raw body as text for signature verification
-    const body = await req.text();
+    // Construct and verify the webhook event from the raw body
+    event = await constructWebhookEvent(await req.text(), signature);
+  } catch {
+    return NextResponse.json({ error: 'Invalid signature' }, { status: 400 });
+  }
+  delivery.type = event.type;
 
-    // Construct and verify the webhook event
-    const event = await constructWebhookEvent(body, signature);
-
+  try {
     // Handle different event types
     switch (event.type) {
       case 'checkout.session.completed': {
@@ -171,16 +191,20 @@ export async function POST(req: NextRequest) {
       }
 
       default:
-        // Log unhandled event types
-        console.log(`Unhandled event type: ${event.type}`);
+        // Counted as ignored on the webhook_received event.
+        delivery.handling = 'ignored';
     }
 
     return NextResponse.json({ received: true });
   } catch (error) {
-    console.error('Stripe webhook error:', error);
+    // A 500 makes Stripe retry the delivery.
+    await reportServerError(error, {
+      area: 'webhook.stripe',
+      code: 'HANDLER_FAILED',
+    });
     return NextResponse.json(
       { error: 'Webhook handler failed' },
-      { status: 400 },
+      { status: 500 },
     );
   }
 }

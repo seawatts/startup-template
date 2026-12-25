@@ -1,0 +1,340 @@
+// The Mac's shared line, with times passed in, and the program itself in a
+// private folder, so nothing here touches the real one.
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  cpuOf,
+  HUNG_AFTER_MS,
+  inLine,
+  install,
+  LATER_AFTER_MS,
+  LONGEST_MS,
+  lost,
+  mayStart,
+  OLD_AFTER_MS,
+  program,
+  type Running,
+  readArgs,
+  readProcesses,
+  SILENT_MS,
+  SPARE,
+  seconds,
+  setLimits,
+  spareOf,
+  status,
+  VERSION,
+  type Waiting,
+} from '../mac-slots';
+
+const now = 100 * 60_000;
+let ids = 0;
+const waits = (project: string, waited: number, more = {}): Waiting => ({
+  asker: 1,
+  askerBorn: '',
+  id: ++ids,
+  job: 'build',
+  later: 0,
+  owner: 1,
+  ownerBorn: '',
+  person: 0,
+  project,
+  quick: 0,
+  seen: now,
+  since: now - waited,
+  ...more,
+});
+const runs = (project: string) => ({ project }) as Running;
+const order = (waiting: Waiting[], running: Running[] = []) =>
+  inLine(waiting, running, now).map((w) => w.project);
+
+describe('who is next', () => {
+  test('the one that has waited longest', () => {
+    expect(order([waits('a', 1), waits('b', 3), waits('c', 2)])).toEqual([
+      'b',
+      'c',
+      'a',
+    ]);
+  });
+
+  test('the project with fewer jobs running, before a longer wait', () => {
+    const line = [waits('busy', 9_000), waits('idle', 1_000)];
+    expect(order(line, [runs('busy')])).toEqual(['idle', 'busy']);
+  });
+
+  test("a person's, then an old one, then a quick one", () => {
+    const line = [
+      waits('plain', 10_000),
+      waits('quick', 1_000, { quick: 1 }),
+      waits('old', OLD_AFTER_MS),
+      waits('person', 0, { person: 1 }),
+    ];
+    // Running jobs of its own don't hold an old one back.
+    expect(order(line, [runs('old'), runs('old')])).toEqual([
+      'person',
+      'old',
+      'quick',
+      'plain',
+    ]);
+  });
+
+  test('one for later goes last, but not for ever', () => {
+    const night = (waited: number) => waits('night', waited, { later: 1 });
+    expect(order([night(OLD_AFTER_MS), waits('b', 1)])).toEqual(['b', 'night']);
+    expect(order([waits('b', 1), night(LATER_AFTER_MS)])).toEqual([
+      'night',
+      'b',
+    ]);
+  });
+
+  test('not one that has stopped asking', () => {
+    const line = [
+      waits('gone', 9_000, { seen: now - SILENT_MS }),
+      waits('b', 1),
+    ];
+    expect(order(line)).toEqual(['b']);
+  });
+});
+
+describe('whether one more may start', () => {
+  const limits = { floor: 2, max: 4 };
+  test('always up to the floor, however busy the Mac is', () => {
+    expect(mayStart(1, limits, 0)).toBe(true);
+    expect(mayStart(2, limits, 0)).toBe(false);
+  });
+  test('above it only with processors to spare, up to the most', () => {
+    expect(mayStart(3, limits, SPARE)).toBe(true);
+    expect(mayStart(3, limits, undefined)).toBe(false);
+    expect(mayStart(4, limits, 1)).toBe(false);
+  });
+  test("a person's doesn't wait for calm, and has one slot more", () => {
+    expect(mayStart(4, limits, 0, true)).toBe(true);
+    expect(mayStart(5, limits, 0, true)).toBe(false);
+  });
+});
+
+test('a job that ended, hangs or runs far too long gives up its slot', () => {
+  const job = { activeAt: now, began: now };
+  expect(lost(job, true, now + 1)).toBeUndefined();
+  expect(lost(job, false, now)).toBe('ended');
+  expect(lost(job, true, now + HUNG_AFTER_MS)).toBe('hung');
+  const busy = { activeAt: now + LONGEST_MS, began: now };
+  expect(lost(busy, true, now + LONGEST_MS)).toBe('too long');
+});
+
+test('processes are read from ps, on a Mac and on Linux', () => {
+  expect(seconds('1:02.50')).toBe(62.5);
+  expect(seconds('01:00:03')).toBe(3603);
+  expect(seconds('2-01:00:00')).toBe(49 * 3600);
+  const all = readProcesses(
+    '    1     0   0:10.00 Thu Dec 24 18:00:00 2026    \n' +
+      '   20     1   0:01.50 Thu Dec 24 18:00:01 2026\n' +
+      '   21    20   0:02.00 Thu Dec 24 18:00:02 2026\n' +
+      '   30     1   0:09.00 Thu Dec 24 18:00:03 2026\n',
+  );
+  expect(all[1]?.born).toBe('Thu Dec 24 18:00:01 2026');
+  expect(cpuOf(20, all)).toBe(3.5);
+});
+
+test("the spare share leaves out a job's first seconds", () => {
+  const samples = [0, 10, 20, 30, 40].map((s) => ({
+    at: s * 1000,
+    // Free until 20 s, then half busy.
+    idle: Math.min(s, 20) + Math.max(0, s - 20) / 2,
+    total: s,
+  }));
+  expect(spareOf(samples, -60_000)).toBeCloseTo(20 / 30);
+  expect(spareOf(samples, 5_000)).toBeCloseTo(0.5);
+  expect(spareOf(samples, 20_000)).toBeUndefined();
+});
+
+test('the words after a command are read, and a wrong one is refused', () => {
+  expect(readArgs(['--project', 'a', '--person', '--', 'ls', '--job'])).toEqual(
+    {
+      command: ['ls', '--job'],
+      options: { person: 'yes', project: 'a' },
+    },
+  );
+  expect(() => readArgs(['--porject', 'a'])).toThrow();
+});
+
+describe('the program', () => {
+  const fresh = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mac-slots-test-'));
+    install(dir);
+    setLimits({ floor: 1, max: 1 }, dir);
+    return dir;
+  };
+  const start = (dir: string, ...args: string[]) =>
+    Bun.spawn([program(dir), ...args], {
+      env: { ...process.env, MAC_SLOTS_DIR: dir },
+      stderr: 'pipe',
+      stdout: 'pipe',
+    });
+  const run = (dir: string, project: string, ...command: string[]) =>
+    start(dir, 'run', '--project', project, '--job', 'j', '--', ...command);
+  const until = async (check: () => boolean) => {
+    while (!check()) await Bun.sleep(50);
+  };
+  const running = (dir: string) => status(dir).running.map((r) => r.project);
+
+  test('runs one after the other and passes on how a command ended', async () => {
+    const dir = fresh();
+    const log = join(dir, 'log');
+    const say = (word: string) =>
+      `echo ${word} >> "${log}"; sleep 0.3; echo ${word} >> "${log}"; exit 3`;
+    const jobs = ['a', 'b', 'c'].map((p) => run(dir, p, 'sh', '-c', say(p)));
+    expect(await Promise.all(jobs.map((j) => j.exited))).toEqual([3, 3, 3]);
+    const words = readFileSync(log, 'utf8').trim().split('\n');
+    expect(words).toHaveLength(6);
+    for (const i of [0, 2, 4]) expect(words[i]).toBe(words[i + 1] as string);
+    expect(status(dir).recent.map((r) => r.how)).toEqual(Array(3).fill('done'));
+  }, 30_000);
+
+  test("a killed job's slot goes to the next one", async () => {
+    const dir = fresh();
+    const first = run(dir, 'a', 'sleep', '60');
+    await until(() => running(dir).includes('a'));
+    const second = run(dir, 'b', 'true');
+    await until(() => status(dir).waiting.length === 1);
+    first.kill('SIGKILL');
+    expect(await second.exited).toBe(0);
+    expect(status(dir).recent.at(-1)?.how).toBe('ended');
+  }, 30_000);
+
+  test('a waiting job that is killed leaves the line', async () => {
+    const dir = fresh();
+    const first = run(dir, 'a', 'sleep', '60');
+    await until(() => running(dir).includes('a'));
+    const second = run(dir, 'b', 'true');
+    await until(() => status(dir).waiting.length === 1);
+    second.kill('SIGKILL');
+    await second.exited;
+    expect(status(dir).waiting).toEqual([]);
+    first.kill('SIGTERM');
+    await first.exited;
+    expect(running(dir)).toEqual([]);
+  }, 30_000);
+
+  test('a process holds a slot until it gives it back', async () => {
+    const dir = fresh();
+    const mine = ['--pid', String(process.pid)];
+    const ask = ['hold', '--project', 'a', '--job', 'j', ...mine];
+    expect(await start(dir, ...ask).exited).toBe(0);
+    // Asking again is no second slot.
+    expect(await start(dir, ...ask).exited).toBe(0);
+    expect(running(dir)).toEqual(['a']);
+    expect(await start(dir, 'release', ...mine).exited).toBe(0);
+    expect(running(dir)).toEqual([]);
+  }, 30_000);
+
+  test('a script that asks from its own code gives the slot back', async () => {
+    const dir = fresh();
+    const code = `const { takeSlot } = await import(${JSON.stringify(join(import.meta.dir, '../mac-slots.ts'))});
+      await takeSlot({ job: "j", project: "a" }, ${JSON.stringify(dir)});`;
+    const child = Bun.spawn([process.execPath, '-e', code], {
+      env: { ...process.env, MAC_SLOTS_DIR: dir },
+    });
+    expect(await child.exited).toBe(0);
+    expect(status(dir).recent.map((r) => r.how)).toEqual(['done']);
+  }, 30_000);
+
+  const script = (dir: string, body: string, env = {}) =>
+    Bun.spawn(
+      [
+        process.execPath,
+        '-e',
+        `const { takeSlot, waitTurn } = await import(${JSON.stringify(join(import.meta.dir, '../mac-slots.ts'))});
+        const dir = ${JSON.stringify(dir)}; ${body}`,
+      ],
+      { env: { ...process.env, ...env }, stderr: 'pipe', stdout: 'pipe' },
+    );
+
+  test("a job goes on when the program can't be installed", async () => {
+    const file = join(fresh(), 'file');
+    writeFileSync(file, '');
+    const job = script(
+      join(file, 'slots'),
+      'await takeSlot({ job: "j", project: "a" }, dir); console.log("on");',
+    );
+    expect(await job.exited).toBe(0);
+    expect(await new Response(job.stdout).text()).toBe('on\n');
+  }, 30_000);
+
+  test('a job whose patience has run out starts and counts', async () => {
+    const dir = fresh();
+    const job = run(dir, 'a', 'sleep', '60');
+    await until(() => running(dir).includes('a'));
+    const ask = ['--project', 'b', '--job', 'j', '--patience', '500'];
+    const next = start(dir, 'run', ...ask, '--', 'true');
+    // It waited its time out, started, and counted as running.
+    expect(await next.exited).toBe(0);
+    expect(status(dir).recent.map((r) => r.project)).toEqual(['b']);
+    job.kill('SIGTERM');
+    await job.exited;
+  }, 30_000);
+
+  test("the program sees none of the job's keys", async () => {
+    const dir = fresh();
+    writeFileSync(
+      join(dir, 'mac-slots.ts'),
+      `export const VERSION = ${VERSION + 1};
+      console.log(Object.keys(process.env).sort().join());`,
+    );
+    const job = script(
+      dir,
+      'await takeSlot({ job: "j", project: "a" }, dir);',
+      {
+        SECRET_KEY: 'x',
+      },
+    );
+    const seen = await new Response(job.stdout).text();
+    expect(seen).toContain('MAC_SLOTS_DIR');
+    expect(seen).not.toContain('SECRET_KEY');
+  }, 30_000);
+
+  test('the program finds another Bun when its own is gone', async () => {
+    const dir = fresh();
+    const text = readFileSync(program(dir), 'utf8');
+    writeFileSync(
+      program(dir),
+      text.replace(process.execPath, '/nonexistent/bun'),
+    );
+    const bin = join(process.execPath, '..');
+    const child = Bun.spawn([program(dir), 'status'], {
+      env: { MAC_SLOTS_DIR: dir, PATH: `${bin}:/usr/bin:/bin` },
+      stdout: 'ignore',
+    });
+    expect(await child.exited).toBe(0);
+  }, 30_000);
+
+  test('a turn is waited for and takes no slot', async () => {
+    const dir = fresh();
+    const first = run(dir, 'a', 'sleep', '60');
+    await until(() => running(dir).includes('a'));
+    const next = script(
+      dir,
+      'await waitTurn({ job: "j", later: true, project: "b" }, dir);',
+    );
+    await until(() => status(dir).waiting.length === 1);
+    first.kill('SIGTERM');
+    expect(await next.exited).toBe(0);
+    expect(status(dir)).toMatchObject({ running: [], waiting: [] });
+    expect(status(dir).recent.map((r) => r.project)).toEqual(['a']);
+  }, 30_000);
+
+  test('an older copy never replaces a newer one', () => {
+    const dir = fresh();
+    expect(install(dir)).toBe(false);
+    const copy = join(dir, 'mac-slots.ts');
+    writeFileSync(copy, `export const VERSION = ${VERSION + 1};\n`);
+    expect(install(dir)).toBe(false);
+    writeFileSync(copy, `export const VERSION = ${VERSION - 1};\n`);
+    expect(install(dir)).toBe(true);
+  });
+
+  test('senseless limits are refused', () => {
+    expect(() => setLimits({ max: 0 }, fresh())).toThrow();
+  });
+});

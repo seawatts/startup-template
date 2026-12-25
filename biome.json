@@ -29,7 +29,6 @@
       "!**/.next",
       "!**/routeTree.gen.ts",
       "!**/.react-email",
-      "!**/baml_client",
       "!**/.turbo",
       "!**/*.min.*",
       "!bun.lock",

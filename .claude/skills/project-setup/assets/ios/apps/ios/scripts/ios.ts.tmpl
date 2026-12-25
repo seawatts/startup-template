@@ -111,7 +111,13 @@ const results = (name: string) =>
  */
 async function enterLane(
   command: string,
-  options: { keepBooted?: boolean; lane?: number; sync?: boolean } = {},
+  options: {
+    keepBooted?: boolean;
+    lane?: number;
+    person?: boolean;
+    quick?: boolean;
+    sync?: boolean;
+  } = {},
 ): Promise<void> {
   const lane = await acquire(command, options);
   process.env.{{ENV}}_IOS_LANE = String(lane);
@@ -778,7 +784,7 @@ const commands: Record<string, () => Promise<void>> = {
   record,
   // For a person at the Mac: the simulator stays up after the queue moves on.
   run: async () => {
-    await enterLane('bun ios:run', { keepBooted: true });
+    await enterLane('bun ios:run', { keepBooted: true, person: true });
     await generate();
     await run(xcodebuild(['build']));
     // Already booted is fine.
