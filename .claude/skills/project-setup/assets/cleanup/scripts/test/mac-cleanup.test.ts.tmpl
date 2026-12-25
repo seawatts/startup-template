@@ -1,0 +1,344 @@
+// The Mac cleanup (scripts/mac-cleanup.ts): only finished, clean, idle
+// worktrees go, only {{APP}}'s own leftovers do, and nothing a run is using.
+import { afterAll, expect, test } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import {
+  checkoutLeftovers,
+  due,
+  EVERY_DAYS,
+  git,
+  grownSimulators,
+  homeLeftovers,
+  idleSimulators,
+  inUse,
+  judge,
+  KEEP_RECENT_MS,
+  lastTouched,
+  launchAgent,
+  parseWorktrees,
+  type Worktree,
+  whileHolding,
+  xcodeOutput,
+} from '../mac-cleanup';
+
+const porcelain = `worktree /Users/x/{{SLUG}}
+HEAD 1111111111111111111111111111111111111111
+branch refs/heads/main
+
+worktree /Users/x/{{SLUG}}/.claude/worktrees/fix-a
+HEAD 2222222222222222222222222222222222222222
+branch refs/heads/claude/fix-a
+
+worktree /Users/x/{{SLUG}}/.claude/worktrees/held
+HEAD 3333333333333333333333333333333333333333
+detached
+locked busy
+`;
+
+test('worktrees parse from git porcelain', () => {
+  expect(parseWorktrees(porcelain)).toEqual([
+    {
+      branch: 'main',
+      head: '1111111111111111111111111111111111111111',
+      locked: false,
+      path: '/Users/x/{{SLUG}}',
+    },
+    {
+      branch: 'claude/fix-a',
+      head: '2222222222222222222222222222222222222222',
+      locked: false,
+      path: '/Users/x/{{SLUG}}/.claude/worktrees/fix-a',
+    },
+    {
+      branch: null,
+      head: '3333333333333333333333333333333333333333',
+      locked: true,
+      path: '/Users/x/{{SLUG}}/.claude/worktrees/held',
+    },
+  ]);
+});
+
+const now = Date.UTC(2026, 11, 4, 10);
+const tree: Worktree = {
+  branch: 'claude/fix-a',
+  head: 'abc',
+  locked: false,
+  path: '/w',
+};
+const base = {
+  dirty: false,
+  inMain: false,
+  lastTouched: now - 2 * KEEP_RECENT_MS,
+  now,
+  pull: { sha: 'abc', state: 'merged' as const },
+  tree,
+};
+
+test('a clean, idle worktree of a merged branch goes', () => {
+  expect(judge(base)).toEqual({ reason: 'merged', remove: true });
+  expect(judge({ ...base, pull: { sha: 'abc', state: 'closed' } }).remove).toBe(
+    true,
+  );
+  expect(judge({ ...base, inMain: true, pull: null }).remove).toBe(true);
+});
+
+test('anything a thread may still need stays', () => {
+  expect(judge({ ...base, dirty: true }).remove).toBe(false);
+  expect(judge({ ...base, busy: true }).remove).toBe(false);
+  expect(judge({ ...base, tree: { ...tree, locked: true } }).remove).toBe(
+    false,
+  );
+  expect(judge({ ...base, pull: { sha: 'abc', state: 'open' } }).remove).toBe(
+    false,
+  );
+  expect(judge({ ...base, lastTouched: now - 60_000 }).remove).toBe(false);
+  // Commits after the pull request's last push.
+  expect(judge({ ...base, tree: { ...tree, head: 'def' } }).remove).toBe(false);
+  // Never pushed, not in main.
+  expect(judge({ ...base, pull: null }).remove).toBe(false);
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+const home = mkdtempSync(join(tmpdir(), '{{SLUG}}-cleanup-test-'));
+afterAll(() => rmSync(home, { force: true, recursive: true }));
+
+/** A folder last changed `days` ago. */
+function folder(path: string, days: number): string {
+  const full = join(home, path);
+  mkdirSync(full, { recursive: true });
+  const at = new Date(now - days * DAY);
+  utimesSync(full, at, at);
+  return full;
+}
+const paths = (found: { path: string }[]) =>
+  found.map(({ path }) => path.slice(home.length + 1)).sort();
+
+test('old builds and results go, and dependencies only from an idle worktree', () => {
+  folder('tree/apps/ios/build/DerivedData', 3);
+  folder('tree/apps/ios/build/old.xcresult', 3);
+  folder('tree/apps/ios/build/new.xcresult', 1);
+  folder('tree/apps/ios/build/logs/deep.xcresult', 3);
+  folder('tree/.review-shots/old', 15);
+  folder('tree/.review-shots/new', 13);
+  folder('tree/apps/web-app/.next', 8);
+  folder('tree/node_modules', 30);
+  folder('tree/apps/web-app/node_modules', 30);
+  const always = [
+    'tree/.review-shots/old',
+    'tree/apps/ios/build/DerivedData',
+    'tree/apps/ios/build/logs/deep.xcresult',
+    'tree/apps/ios/build/old.xcresult',
+    'tree/apps/web-app/.next',
+  ];
+  const tree = join(home, 'tree');
+  expect(paths(checkoutLeftovers(tree, now, false))).toEqual(always);
+  expect(paths(checkoutLeftovers(tree, now, true))).toEqual(
+    [
+      ...always,
+      'tree/apps/web-app/node_modules',
+      'tree/node_modules',
+    ].sort(),
+  );
+});
+
+test("another project's leftovers are never on the list", () => {
+  const code = 'abcdefghijklmnopqrstuvwxyzab';
+  const xcode = 'Library/Developer/Xcode';
+  folder(`${xcode}/DerivedData/{{APP}}-${code}`, 8);
+  folder(`${xcode}/DerivedData/Other-${code}`, 90);
+  folder(`${xcode}/DerivedData/{{APP}}Two-${code}`, 90);
+  folder(`${xcode}/DerivedData/ModuleCache.noindex`, 90);
+  folder(`${xcode}/Archives/2026-10-01/{{APP}} 10-1-26.xcarchive`, 60);
+  folder(`${xcode}/Archives/2026-10-01/Other 10-1-26.xcarchive`, 60);
+  folder('Library/Caches/other-ios/lanes/1/apps/ios/build/DerivedData', 90);
+  folder('actions-runner-other/_work/_temp/x', 90);
+  folder('actions-runner-{{SLUG}}-ios/_work/_temp/x', 3);
+  folder('actions-runner-{{SLUG}}-ios/bin.2.1.0', 40);
+  folder('actions-runner-{{SLUG}}-ios/bin.2.2.0', 40);
+  symlinkSync('bin.2.2.0', join(home, 'actions-runner-{{SLUG}}-ios/bin'));
+  expect(paths(homeLeftovers(home, join(home, 'tmp'), now))).toEqual([
+    `${xcode}/Archives/2026-10-01/{{APP}} 10-1-26.xcarchive`,
+    `${xcode}/DerivedData/{{APP}}-${code}`,
+    'actions-runner-{{SLUG}}-ios/_work/_temp/x',
+    'actions-runner-{{SLUG}}-ios/bin.2.1.0',
+  ]);
+});
+
+test('a lane keeps its warm build, and everything while a run holds it', () => {
+  const queue = 'Library/Caches/{{SLUG}}-ios';
+  const hold = (lock: string, pid: number) => {
+    const file = join(home, queue, lock, 'holder.json');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ pid }));
+  };
+  for (const lane of [1, 2, 3]) {
+    const build = `${queue}/lanes/${lane}/apps/ios/build`;
+    folder(`${build}/old.xcresult`, 3);
+    folder(`${build}/DerivedData/Logs/Test/old.xcresult`, 3);
+    folder(`${build}/DerivedData/Logs/Test`, lane === 3 ? 20 : 3);
+    folder(`${build}/DerivedData/Logs`, 20);
+    folder(`${build}/DerivedData`, 20);
+  }
+  hold('simulator-2.lock', process.pid);
+  expect(
+    paths(homeLeftovers(home, join(home, 'tmp'), now)).filter((path) =>
+      path.startsWith(queue),
+    ),
+  ).toEqual([
+    `${queue}/lanes/1/apps/ios/build/DerivedData/Logs/Test/old.xcresult`,
+    `${queue}/lanes/1/apps/ios/build/old.xcresult`,
+    `${queue}/lanes/3/apps/ios/build/DerivedData`,
+    `${queue}/lanes/3/apps/ios/build/old.xcresult`,
+  ]);
+});
+
+test('a folder a program works in is left alone', () => {
+  const working = ['/w/one/apps/web-app', '/w/two-more'];
+  expect(inUse('/w/one', working)).toBe(true);
+  expect(inUse('/w/two', working)).toBe(false);
+  expect(inUse('/w/two', working, '<string>/w/two</string>')).toBe(true);
+  // Nothing listed means the Mac wouldn't say.
+  expect(inUse('/w/two', [])).toBe(true);
+  folder('busy/.next', 30);
+  folder('busy/node_modules', 30);
+  const busy = join(home, 'busy');
+  expect(checkoutLeftovers(busy, now, false, true)).toEqual([]);
+  expect(checkoutLeftovers(busy, now, false)).toHaveLength(1);
+});
+
+test("Xcode's output is known by what is in it, not its name", () => {
+  const holding = (name: string, ...inside: string[]) => {
+    const path = folder(`shapes/${name}`, 5);
+    for (const each of inside) writeFileSync(join(path, each), '');
+    return xcodeOutput(path);
+  };
+  expect(holding('results6', 'Info.plist', 'Data')).toBe('results');
+  expect(holding('dd', 'info.plist', 'Build')).toBe('build');
+  expect(holding('shots', 'home.png')).toBeNull();
+  // An upload's folder names no project; the app inside does.
+  const uploads = folder('uploads', 0);
+  for (const app of ['{{APP}}', 'Other']) {
+    const path = folder(`uploads/XcodeDistPipeline.${app}`, 3);
+    writeFileSync(join(path, `${app}.ipa`), '');
+    const at = new Date(now - 3 * DAY);
+    utimesSync(path, at, at);
+  }
+  expect(
+    homeLeftovers(join(home, 'nobody'), uploads, now).map(({ path }) => path),
+  ).toEqual([join(uploads, 'XcodeDistPipeline.{{APP}}')]);
+});
+
+test('a queue simulator that grew too big is emptied, not deleted', () => {
+  const device = (name: string, gigabytes: number, state = 'Shutdown') => ({
+    dataPathSize: gigabytes * 1024 ** 3,
+    lastUsedAt: new Date(now - DAY).toISOString(),
+    name,
+    state,
+    udid: name,
+  });
+  const big = device('{{APP}} queue iPhone 17', 5);
+  expect(
+    grownSimulators(
+      [
+        big,
+        device('{{APP}} queue 2 iPhone 17', 2),
+        device('{{APP}} queue 3 iPhone 17', 5, 'Booted'),
+        device('iPhone 17', 50),
+      ],
+      now,
+    ),
+  ).toEqual([big]);
+});
+
+test('no run can start in a lane while it is being cleaned', () => {
+  const queue = join(home, 'queue');
+  let ran = 0;
+  const free = whileHolding(queue, '2', () => {
+    ran++;
+    expect(whileHolding(queue, '2', () => ran++)).toBe(false);
+  });
+  expect([free, ran]).toEqual([true, 1]);
+  expect(existsSync(join(queue, 'simulator-2.lock'))).toBe(false);
+});
+
+test('looking at a worktree does not make it look used', () => {
+  const tree = folder('repo', 0);
+  const old = new Date(now - 30 * DAY);
+  const date = old.toISOString();
+  const run = (...args: string[]) =>
+    Bun.spawnSync(['git', '-C', tree, ...args], {
+      env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    });
+  run('init', '-q');
+  writeFileSync(join(tree, 'a.txt'), 'a');
+  run('add', '.');
+  run(
+    ...['-c', 'user.name=t', '-c', 'user.email=t@example.com'],
+    ...['-c', 'commit.gpgSign=false', 'commit', '-qm', 'a'],
+  );
+  utimesSync(join(tree, '.git/index'), old, old);
+  const clean = git(tree, ['status', '--porcelain']).out;
+  expect(clean).toBe('');
+  expect(now - lastTouched(tree, clean)).toBeGreaterThan(29 * DAY);
+  // A file being edited counts, though nothing is committed or staged.
+  writeFileSync(join(tree, 'a.txt'), 'b');
+  utimesSync(join(tree, 'a.txt'), new Date(now), new Date(now));
+  const changed = git(tree, ['status', '--porcelain']).out;
+  expect(lastTouched(tree, changed)).toBe(now);
+});
+
+test('only idle queue simulators go', () => {
+  const used = (days: number) => new Date(now - days * DAY).toISOString();
+  const device = (name: string, days: number, state = 'Shutdown') => ({
+    lastUsedAt: used(days),
+    name,
+    state,
+    udid: name,
+  });
+  const names = (found: { name: string }[]) => found.map(({ name }) => name);
+  expect(
+    names(
+      idleSimulators(
+        [
+          device('{{APP}} queue iPhone 17', 20),
+          device('{{APP}} queue 2 iPhone 17', 3),
+          device('{{APP}} queue 3 iPhone 17', 20, 'Booted'),
+          device('iPhone 17', 300),
+          device('Other queue iPhone 17', 300),
+        ],
+        now,
+      ),
+    ),
+  ).toEqual(['{{APP}} queue iPhone 17']);
+  expect(
+    names(
+      idleSimulators(
+        [
+          device('Clone 1 of {{APP}} queue iPhone 17', 2),
+          device('Clone 1 of iPhone 17', 200),
+        ],
+        now,
+        true,
+      ),
+    ),
+  ).toEqual(['Clone 1 of {{APP}} queue iPhone 17']);
+});
+
+test('the schedule cleans every few days, restarts or not', () => {
+  expect(due(0, now)).toBe(true);
+  expect(due(now - DAY, now)).toBe(false);
+  expect(due(now - EVERY_DAYS * DAY, now)).toBe(true);
+  const plist = launchAgent('/b/bun', '/Users/x/a & b', '/l');
+  expect(plist).toContain('<string>scheduled</string>');
+  expect(plist).toContain('/Users/x/a &amp; b/scripts/mac-cleanup.ts');
+});

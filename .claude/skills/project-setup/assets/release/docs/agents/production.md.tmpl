@@ -1,0 +1,27 @@
+# Production releases
+
+A merge to `main` releases by itself (`.github/workflows/production.yml`). It takes about three minutes and tests nothing again: `bun premerge` did that.
+
+1. **Migrate**, on every push, before anything is deployed. The app never starts against a table that isn't there yet, so a migration must also work with the version still running.
+2. **Deploy**, only when the web app changed ([below](#only-web-changes-build)).
+3. **Probe** the new deployment with `bun check:deploy https://{{HOST}}`.
+{{#IOS_RUNNER}}
+4. **Wake TestFlight** on the Mac when the iPhone app changed, instead of waiting up to ten minutes for it to look.
+{{/IOS_RUNNER}}
+
+A failed run opens one issue, "Production release is failing", and the next good run closes it. `bun pr:merge` follows the run, so the thread that merged hears first.
+
+## Only web changes build
+
+`scripts/release/needs-deploy.sh` compares with what production is running, not with the last commit. A push of docs, iPhone code or skills deploys nothing, and a web change that failed to deploy is still picked up by the next push.
+
+## Turning it on
+
+Do these in order. Each needs {{OWNER}}'s go.
+
+1. Remove the old migration workflow in the same pull request that adds this one. Two migrations must never run at once.
+2. Add the GitHub secret `VERCEL_TOKEN` and the variables `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`. Only the deploy job sees the token.
+3. In `apps/web-app/vercel.json`, set `git.deploymentEnabled` to `{"**": false, "main": true}`: no previews, and Vercel still deploys `main`. Merge, and see one run migrate.
+4. Set `main` to `false`. From that merge on, the workflow deploys.
+
+To go back, set `main` to `true`. Rollbacks and the reasons behind the probes are in [releases](releases.md).

@@ -1,0 +1,51 @@
+// What the nightly iPhone suite's logs say (scripts/ios-nightly-results.ts):
+// a test that fails twice failed, one that passes the second time is shaky.
+import { expect, test } from 'bun:test';
+import { failureReport, nightlyResults } from '../ios-nightly-results';
+
+const line = (name: string, outcome: string) =>
+  `Test Case '-[{{APP}}UITests.${name}]' ${outcome} (12.3 seconds).`;
+
+test('tells a failed test from a shaky one', () => {
+  const log = [
+    line('AUITests testFine', 'passed'),
+    line('AUITests testBroken', 'failed'),
+    line('AUITests testBroken', 'failed'),
+    line('BUITests testDroppedTap', 'failed'),
+    line('BUITests testDroppedTap', 'passed'),
+  ].join('\n');
+  expect(nightlyResults(log)).toEqual({
+    failed: ['-[{{APP}}UITests.AUITests testBroken]'],
+    shaky: ['-[{{APP}}UITests.BUITests testDroppedTap]'],
+  });
+});
+
+test('a test cut off before its second try still counts as failed', () => {
+  const log = `${line('AUITests testBroken', 'failed')}\nTest Case '-[{{APP}}UITests.AUITests testBroken]' started.`;
+  expect(nightlyResults(log).failed).toHaveLength(1);
+});
+
+test('the report quotes what each failed test tripped on', () => {
+  const name = '-[{{APP}}UITests.AUITests testBroken]';
+  const log = [
+    `/Users/mac/lanes/2/apps/ios/UITests/AUITests.swift:87: error: ${name} : XCTAssertTrue failed - Issues:`,
+    "Today: text is clipped ['1h']",
+    '    t =    65.65s Tear Down',
+    line('AUITests testBroken', 'failed'),
+    line('BUITests testFine', 'passed'),
+  ].join('\n');
+  expect(failureReport(log)).toBe(
+    [
+      `- \`${name}\``,
+      '',
+      '  ```',
+      '  apps/ios/UITests/AUITests.swift:87: XCTAssertTrue failed - Issues:',
+      "  Today: text is clipped ['1h']",
+      '  ```',
+    ].join('\n'),
+  );
+  // A crash leaves no assertion: the name still shows.
+  expect(failureReport(line('AUITests testBroken', 'failed'))).toBe(
+    `- \`${name}\``,
+  );
+});

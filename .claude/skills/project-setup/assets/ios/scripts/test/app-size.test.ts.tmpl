@@ -1,0 +1,38 @@
+// Which builds the app's size is compared across (scripts/app-size.ts).
+import { expect, test } from 'bun:test';
+import { type Build, iPhoneSize, pickBuilds } from '../app-size';
+
+const build = (day: string): Build => ({
+  bundleId: day,
+  uploaded: new Date(`${day}T12:00:00Z`),
+  version: day,
+});
+
+test('compares the newest build with ones a week, two and four older', () => {
+  const days = ['12-24', '12-23', '12-17', '12-12', '12-09', '11-20'];
+  const picked = pickBuilds(days.map((day) => build(`2026-${day}`)));
+  expect(picked.map(({ version }) => version.slice(5))).toEqual([
+    '12-24',
+    '12-17',
+    '12-09',
+    '11-20',
+  ]);
+  expect(pickBuilds([build('2026-12-24')])).toHaveLength(1);
+  expect(pickBuilds([])).toEqual([]);
+});
+
+test('reads one iPhone, not every device at once', () => {
+  const size = (deviceModel: string, downloadBytes: number) => ({
+    deviceModel,
+    downloadBytes,
+    installBytes: downloadBytes * 2,
+  });
+  expect(
+    iPhoneSize([
+      size('Universal', 80),
+      size('iPhone13,4', 23),
+      size('iPhone18,1', 22),
+    ]),
+  ).toEqual(size('iPhone13,4', 23));
+  expect(iPhoneSize([size('Universal', 80)])).toBeUndefined();
+});

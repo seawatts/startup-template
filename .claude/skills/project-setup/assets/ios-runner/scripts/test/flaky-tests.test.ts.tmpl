@@ -1,0 +1,50 @@
+// Which nightly tests count as flaky (scripts/flaky-tests.ts): the weekly
+// upkeep run fixes those, and leaves a plain break to whoever broke it.
+import { expect, test } from 'bun:test';
+import { histories, isFlaky, type Night, nightOutcomes } from '../flaky-tests';
+
+const line = (name: string, outcome: string) =>
+  `Test Case '-[{{APP}}UITests.${name}]' ${outcome} (12.3 seconds).`;
+
+test('reads how each test did in a night', () => {
+  const log = [
+    line('A testFine', 'passed'),
+    line('A testBroken', 'failed'),
+    line('A testBroken', 'failed'),
+    line('B testDroppedTap', 'failed'),
+    line('B testDroppedTap', 'passed'),
+  ].join('\n');
+  expect(Object.fromEntries(nightOutcomes(log))).toEqual({
+    '-[{{APP}}UITests.A testBroken]': 'F',
+    '-[{{APP}}UITests.A testFine]': '.',
+    '-[{{APP}}UITests.B testDroppedTap]': 'S',
+  });
+});
+
+test('a break and its fix is not a flake; a lone night or a return is', () => {
+  const nights = (marks: string) => [...marks] as Night[];
+  expect(isFlaky(nights('..FF'))).toBe(false);
+  expect(isFlaky(nights('FF..'))).toBe(false);
+  expect(isFlaky(nights('.F-F'))).toBe(false);
+  expect(isFlaky(nights('.FF.'))).toBe(false);
+  expect(isFlaky(nights('.F..'))).toBe(true);
+  expect(isFlaky(nights('FF.FF'))).toBe(true);
+  expect(isFlaky(nights('...S'))).toBe(true);
+});
+
+test('leads with the latest failure and keeps a break on its own', () => {
+  const night = (marks: Record<string, Night>) =>
+    new Map(Object.entries(marks));
+  expect(
+    histories([
+      night({ broken: '.', fine: '.', fixed: 'F', often: 'S', once: 'S' }),
+      night({ broken: 'F', fine: '.', fixed: '.', often: 'S', once: '.' }),
+    ]),
+  ).toEqual({
+    failing: [{ name: 'broken', nights: ['.', 'F'] }],
+    flaky: [
+      { name: 'often', nights: ['S', 'S'] },
+      { name: 'once', nights: ['S', '.'] },
+    ],
+  });
+});

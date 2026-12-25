@@ -1,0 +1,298 @@
+// The What to Test note on each TestFlight build (docs/agents/ios-mac.md,
+// iPhone releases): what-to-test.sh gives this build and each of the few
+// builds before it a short block of iPhone changes, newest first, and Xcode
+// Cloud's post-build script writes it where TestFlight picks it up.
+import { expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const ROOT = join(import.meta.dir, '../..');
+const NOTES = join(ROOT, 'apps/ios/ci_scripts/what-to-test.sh');
+const APP_CHANGES = join(ROOT, 'apps/ios/ci_scripts/app-changes.sh');
+const POST_BUILD = join(ROOT, 'apps/ios/ci_scripts/ci_post_xcodebuild.sh');
+
+function git(cwd: string, args: string[], env: Record<string, string> = {}) {
+  const result = spawnSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgSign=false',
+      '-c',
+      'tag.gpgSign=false',
+      ...args,
+    ],
+    { cwd, encoding: 'utf8', env: { ...process.env, ...env } },
+  );
+  if (result.status !== 0) throw new Error(result.stderr);
+  return result.stdout.trim();
+}
+
+let counter = 0;
+function commit(repo: string, path: string, subject: string, date?: string) {
+  mkdirSync(join(repo, path, '..'), { recursive: true });
+  writeFileSync(join(repo, path), `${counter++}\n`);
+  git(repo, ['add', '.']);
+  const dated: Record<string, string> = date ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {};
+  git(repo, ['commit', '-qm', subject], dated);
+}
+
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), 'what-to-test-'));
+  git(dir, ['init', '-q']);
+  mkdirSync(join(dir, 'apps/ios/ci_scripts'), { recursive: true });
+  writeFileSync(
+    join(dir, 'apps/ios/ci_scripts/what-to-test.sh'),
+    readFileSync(NOTES),
+  );
+  writeFileSync(
+    join(dir, 'apps/ios/ci_scripts/app-changes.sh'),
+    readFileSync(APP_CHANGES),
+  );
+  commit(dir, 'apps/ios/start.txt', 'feat(ios): the first screen (#1)');
+  return dir;
+}
+
+function notes(dir: string, args: string[], env: Record<string, string> = {}) {
+  const result = spawnSync('sh', [NOTES, ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+  expect(result.status).toBe(0);
+  return result.stdout;
+}
+
+test('the scripts are executable, as Xcode Cloud requires', () => {
+  expect(statSync(NOTES).mode & 0o111).not.toBe(0);
+  expect(statSync(POST_BUILD).mode & 0o111).not.toBe(0);
+});
+
+/** Each earlier build's title carries its time; it is dropped for comparison. */
+const timeless = (note: string) =>
+  note.replace(/^(\w{3} )?\d{1,2}:\d{2} [AP]M build$/gm, 'Earlier build');
+
+/** The Mac's upload ledger: one line per build, the commit second. */
+function ledger(dir: string, shas: string[]) {
+  const file = join(dir, 'app-sizes.tsv');
+  writeFileSync(
+    file,
+    shas
+      .map((sha, i) => `20261129120${i}\t${sha.slice(0, 7)}\t1000\n`)
+      .join(''),
+  );
+  return file;
+}
+
+test('the note gives this build and each earlier build its own block', () => {
+  const dir = repo();
+  const first = git(dir, ['rev-parse', 'HEAD']);
+  commit(dir, 'apps/ios/a.swift', 'feat(ios): start cards for orders (#26)');
+  const second = git(dir, ['rev-parse', 'HEAD']);
+  commit(dir, 'apps/ios/b.swift', 'fix(ios): an order past midnight (#27, #28)');
+  commit(dir, 'apps/ios/c.swift', 'perf(watch): faster complications');
+  const third = git(dir, ['rev-parse', 'HEAD']);
+  commit(dir, 'apps/ios/d.swift', 'test(ios): cover the drawer');
+  commit(dir, 'apps/ios/e.png', 'feat(web): changelog figures (#29)');
+  commit(dir, 'packages/api/x.ts', 'feat(api): a server change (#30)');
+  commit(dir, 'apps/ios/f.swift', 'feat(ios): a card on Home');
+  const short = git(dir, ['rev-parse', '--short', 'HEAD']);
+  const builds = ledger(dir, [first, second, third]);
+  expect(
+    timeless(notes(dir, [third, 'HEAD'], { {{ENV}}_NOTES_BUILDS: builds })),
+  ).toBe(
+    [
+      'This build',
+      '• A card on Home',
+      '',
+      'Earlier build',
+      '• Faster complications',
+      '• An order past midnight',
+      '',
+      'Earlier build',
+      '• Start cards for orders',
+      '',
+      'Earlier in the last 12 hours',
+      '• The first screen',
+      '',
+      `Built from main at ${short}.`,
+      '',
+    ].join('\n'),
+  );
+});
+
+test("an earlier build's title says when it was made", () => {
+  const dir = repo();
+  const first = git(dir, ['rev-parse', 'HEAD']);
+  commit(dir, 'apps/ios/a.swift', 'feat(ios): later');
+  const builds = ledger(dir, [first]);
+  commit(dir, 'apps/ios/b.swift', 'feat(ios): latest');
+  const note = notes(dir, [git(dir, ['rev-parse', 'HEAD~1'])], {
+    {{ENV}}_NOTES_BUILDS: builds,
+  });
+  expect(note).toMatch(/^\d{1,2}:\d{2} [AP]M build\n• Later$/m);
+});
+
+test('without the ledger this build gets a block and the rest are listed', () => {
+  const dir = repo();
+  git(dir, ['tag', 'testflight-uploaded']);
+  commit(dir, 'apps/ios/a.swift', 'feat(ios): widgets');
+  expect(notes(dir, ['testflight-uploaded'])).toStartWith(
+    'This build\n• Widgets\n\nEarlier in the last 12 hours\n• The first screen\n',
+  );
+});
+
+test('a build with nothing to find in the app names what changed behind it', () => {
+  const dir = repo();
+  git(dir, ['tag', 'testflight-uploaded']);
+  commit(
+    dir,
+    'apps/ios/UITests/Shots.swift',
+    'fix(ios): spread the day out on the first store picture (#21)',
+  );
+  commit(dir, 'apps/ios/Config/Base.xcconfig', 'chore(ios): version 1.2');
+  expect(notes(dir, ['testflight-uploaded'])).toStartWith(
+    [
+      'This build',
+      '• Behind the scenes: Version 1.2',
+      '• Behind the scenes: Spread the day out on the first store picture',
+      '',
+    ].join('\n'),
+  );
+});
+
+test('a change a tester can find leaves the behind-the-scenes ones out', () => {
+  const dir = repo();
+  git(dir, ['tag', 'testflight-uploaded']);
+  commit(dir, 'apps/ios/a.swift', 'feat(ios): widgets');
+  commit(
+    dir,
+    'apps/ios/Demo.swift',
+    'feat(ios): show a real code in the store pictures (#22)',
+  );
+  commit(dir, 'apps/ios/b.swift', 'chore(ios): tidy');
+  expect(notes(dir, ['testflight-uploaded'])).toStartWith(
+    'This build\n• Widgets\n\n',
+  );
+});
+
+test('the same commit built again names the build it repeats', () => {
+  const dir = repo();
+  git(dir, ['tag', 'testflight-uploaded']);
+  expect(notes(dir, ['testflight-uploaded'])).toMatch(
+    /^This build\n• The same app as the \d{1,2}:\d{2} [AP]M build, built again\n/,
+  );
+});
+
+test('a leading "iPhone:" is dropped and "iPhone" keeps its small i', () => {
+  const dir = repo();
+  const first = git(dir, ['rev-parse', 'HEAD']);
+  commit(dir, 'apps/ios/a.swift', 'iPhone: ✕ and ✓ on the time wheel (#23)');
+  commit(dir, 'apps/ios/b.swift', 'iOS: quieter widgets');
+  commit(dir, 'apps/ios/c.swift', 'iPhone pairs: shared Coming up (#24)');
+  commit(dir, 'apps/ios/d.swift', 'Reports: totals in the day columns');
+  const lines = notes(dir, [first])
+    .split('\n')
+    .filter((line) => line.startsWith('• '));
+  expect(lines).toEqual([
+    '• Reports: totals in the day columns',
+    '• iPhone pairs: shared Coming up',
+    '• Quieter widgets',
+    '• X and checkmark on the time wheel',
+    '• The first screen',
+  ]);
+});
+
+test('build tooling and tests under apps/ios are left out', () => {
+  const dir = repo();
+  commit(dir, 'apps/ios/ci_scripts/x.sh', 'feat(ios): a smarter build note');
+  commit(dir, 'apps/ios/Tests/y.swift', 'fix(ios): a steadier test');
+  commit(dir, 'apps/ios/README.md', 'fix(ios): a clearer readme');
+  const note = notes(dir, ['']);
+  expect(note).not.toContain('build note');
+  expect(note).not.toContain('steadier');
+  expect(note).not.toContain('readme');
+  expect(note).toContain('• The first screen');
+});
+
+test('without an earlier upload the window is one block', () => {
+  const dir = repo();
+  for (const args of [['', 'HEAD'], ['missing-tag']]) {
+    expect(notes(dir, args)).toStartWith('Last 12 hours\n• The first screen\n');
+  }
+});
+
+test('changes older than the window drop off', () => {
+  const dir = repo();
+  const old = new Date(Date.now() - 13 * 3600 * 1000).toISOString();
+  commit(dir, 'apps/ios/old.swift', 'feat(ios): this morning', old);
+  commit(dir, 'apps/ios/new.swift', 'feat(ios): tonight');
+  const note = notes(dir, ['']);
+  expect(note).toContain('• Tonight');
+  expect(note).not.toContain('This morning');
+  expect(notes(dir, [''], { {{ENV}}_NOTES_HOURS: '25' })).toContain(
+    '• This morning',
+  );
+});
+
+test('a quiet window names the newest change', () => {
+  const old = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+  const quiet = mkdtempSync(join(tmpdir(), 'what-to-test-'));
+  git(quiet, ['init', '-q']);
+  commit(quiet, 'apps/ios/old.swift', 'feat(ios): last week', old);
+  expect(notes(quiet, [''])).toStartWith('Newest iPhone change\n• Last week\n');
+});
+
+test('a busy window stays under the TestFlight limit', () => {
+  const dir = repo();
+  for (let i = 0; i < 60; i++) {
+    commit(
+      dir,
+      `apps/ios/f${i}.swift`,
+      `feat(ios): change ${i} ${'x'.repeat(80)}`,
+    );
+  }
+  const note = notes(dir, ['']);
+  expect(note.length).toBeLessThan(4000);
+  expect(note).toContain('• Change 59 ');
+  expect(note).toMatch(/…and \d+ older changes\.\n/);
+  // Newest first: what is cut is the oldest.
+  expect(note).not.toContain('• Change 0 ');
+  // Sixty real commits take a few seconds on a busy machine.
+}, 30_000);
+
+test('Xcode Cloud writes the note next to the project after the signed archive', () => {
+  const dir = repo();
+  git(dir, ['tag', 'testflight-uploaded']);
+  commit(dir, 'apps/ios/a.swift', 'feat(ios): widgets (#31)');
+  const signed = join(dir, 'signed.app');
+  mkdirSync(signed);
+  const run = (env: Record<string, string>) =>
+    spawnSync('sh', [POST_BUILD], {
+      encoding: 'utf8',
+      env: { ...process.env, CI_PRIMARY_REPOSITORY_PATH: dir, ...env },
+    });
+  const file = join(dir, 'apps/ios/TestFlight/WhatToTest.en-US.txt');
+
+  expect(run({}).status).toBe(0);
+  expect(existsSync(file)).toBe(false);
+
+  const result = run({
+    CI_APP_STORE_SIGNED_APP_PATH: signed,
+    CI_WORKFLOW: 'Nightly TestFlight',
+  });
+  expect(result.status).toBe(0);
+  expect(readFileSync(file, 'utf8')).toStartWith('This build\n• Widgets\n');
+});

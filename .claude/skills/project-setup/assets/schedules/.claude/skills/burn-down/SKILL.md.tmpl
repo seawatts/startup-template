@@ -1,0 +1,47 @@
+---
+name: burn-down
+description: Works through {{APP}}'s ready issues, then one sweep for improvements, one merged pull request at a time, up to five a run. Use after the daily triage, or when asked to burn down the issue list or find something to improve.
+---
+
+# Burn-down
+
+Goal: the issue list gets shorter or the product gets a little better without {{OWNER}} lifting a finger. One pull request at a time, at most five merged a run.
+
+## 0. Before you pick
+
+- Read the burn-down log in project memory: what earlier runs shipped, skipped and why. List open pull requests and running threads, and leave alone any issue or file one of them has.
+- Stop with one line when there is a p0, the last release failed, or the last full regression is red.
+
+## 1. Pick an issue
+
+It is eligible only when every line holds:
+
+- `bun issues:check <n>` passes, its Status is `Ready`, and it runs in the cloud. Fill in a missing part the code can answer; otherwise set `Needs {{OWNER}}: <the question>`.
+- It needs no hold: production data, roles, provider settings, billing, messages to real people, legal or medical words.
+- It isn't an unfixed security or privacy hole. The pull request would publish it, so it goes in the reply as an ask.
+- It fits one session: about 400 changed lines, one area. Split a bigger one and ship the first step.
+
+Order: bugs first, then priority, then what a customer meets in the main flow, then what {{OWNER}} touched last, then the oldest. An issue titled "Flaky test" belongs to [upkeep](../upkeep/SKILL.md).
+
+## 2. No issues left: one sweep
+
+Run the sweep after the last one in the log, read-only. File what would pass section 1 with `bun issues:new`, then ship it. Nothing found is a good result; never invent work.
+
+| Turn | Sweep | Look for |
+| --- | --- | --- |
+| 1 | Errors and logs | Errors that recur below the triage's bar; an entry point that reports with no `area` or `code`; a save that sends no event. |
+| 2 | Speed | Reads over about 100 ms, N+1 queries, a screen with more than one round of requests. Measure before and after. |
+| 3 | Tests | Behavior with no test where it lives; TODO, FIXME, `skip` and `todo`. |
+| 4 | House rules | One rule from `CLAUDE.md` checked across the code. Note which one. |
+| 5 | Public pages | Missing titles, descriptions, sitemap entries or alt text, dead links, claims the product no longer keeps. |
+| 6 | API and MCP | An operation with no test, a raw error a caller can't act on, a missing idempotency key. |
+
+## 3. Ship it
+
+Branch from the new `origin/main` each time, add the test where the behavior lives, and follow [merge-pull-request](../merge-pull-request/SKILL.md). Each merge is a release, so confirm it went out before starting the next.
+
+Stop at five merged, when a release fails (fix or revert it first), or when two changes in a row end as drafts. Leave a draft with one comment on what is left when premerge fails twice on something outside the change, or it turns out to need a hold.
+
+## 4. Report
+
+One line per change: what is better, linked. Then add to the log in project memory: date, issue or sweep, pull request, outcome, what the next run should skip.

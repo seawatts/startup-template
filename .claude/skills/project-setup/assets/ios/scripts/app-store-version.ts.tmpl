@@ -1,0 +1,90 @@
+/**
+ * The version a TestFlight build may carry. Once Apple approves a version it
+ * takes no more builds of it: while main still says that version, every
+ * upload is refused, each after a full archive. scripts/ios-release.ts asks here before it archives, and
+ * builds the next version by itself when main's is closed.
+ */
+import { API, apiToken, BUNDLE_ID } from './testflight-notes';
+
+/** App Store Connect's `appVersionState`s from approval on. */
+const APPROVED = new Set([
+  'ACCEPTED',
+  'PENDING_APPLE_RELEASE',
+  'PENDING_DEVELOPER_RELEASE',
+  'PROCESSING_FOR_DISTRIBUTION',
+  'READY_FOR_DISTRIBUTION',
+  'REPLACED_WITH_NEW_VERSION',
+]);
+
+export type StoreVersion = { version: string; state: string };
+
+/** `MARKETING_VERSION` in an xcconfig. */
+export function marketingVersion(xcconfig: string): string | null {
+  return xcconfig.match(/^MARKETING_VERSION\s*=\s*([\d.]+)\s*$/m)?.[1] ?? null;
+}
+
+export function compareVersions(a: string, b: string): number {
+  const left = a.split('.').map(Number);
+  const right = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const difference = (left[i] ?? 0) - (right[i] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/**
+ * `marketing` while Apple still takes builds of it, else the minor version
+ * after the newest approved one (1.1 approved: 1.2).
+ */
+export function openVersion(
+  marketing: string,
+  versions: StoreVersion[],
+): string {
+  const newest = versions
+    .filter((each) => APPROVED.has(each.state))
+    .map((each) => each.version)
+    .sort(compareVersions)
+    .at(-1);
+  if (!newest || compareVersions(marketing, newest) > 0) return marketing;
+  const [major = 0, minor = 0] = newest.split('.').map(Number);
+  return `${major}.${minor + 1}`;
+}
+
+/** Whether Apple refused an upload because its version is closed. */
+export function isClosedVersion(output: string): boolean {
+  return /train version '[^']*' is closed|must contain a higher version than/i.test(
+    output,
+  );
+}
+
+/** {{APP}}'s App Store versions and their states. */
+export async function storeVersions(
+  key: { keyId: string; issuerId: string; privateKey: string },
+  get: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<StoreVersion[]> {
+  const read = async <T>(path: string): Promise<T[]> => {
+    const response = await get(`${API}${path}`, {
+      headers: {
+        authorization: `Bearer ${apiToken(key, Math.floor(Date.now() / 1000))}`,
+      },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok)
+      throw new Error(`App Store Connect answered ${response.status}`);
+    return ((await response.json()) as { data: T[] }).data;
+  };
+  const [app] = await read<{ id: string }>(
+    `/apps?filter[bundleId]=${BUNDLE_ID}&fields[apps]=bundleId`,
+  );
+  if (!app) throw new Error(`no App Store Connect app for ${BUNDLE_ID}`);
+  const versions = await read<{
+    attributes: { versionString: string; appVersionState: string };
+  }>(
+    `/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=200&fields[appStoreVersions]=versionString,appVersionState`,
+  );
+  return versions.map(({ attributes }) => ({
+    state: attributes.appVersionState,
+    version: attributes.versionString,
+  }));
+}

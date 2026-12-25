@@ -1,0 +1,22 @@
+# Scheduled runs
+
+{{APP}} keeps itself healthy with a few scheduled Claude runs. Each one is a skill in `.claude/skills/`; the schedule only says "run it". {{OWNER}} creates, changes and stops schedules. A run never does.
+
+| Run | When ({{TIME_ZONE}}) | Skill |
+| --- | --- | --- |
+| Daily triage, then burn-down | Friday to Monday, 9:17 AM | [daily-triage](../../.claude/skills/daily-triage/SKILL.md), [burn-down](../../.claude/skills/burn-down/SKILL.md) |
+| Weekly triage | Friday, 10:43 AM | [weekly-triage](../../.claude/skills/weekly-triage/SKILL.md) |
+| Dependency updates | Saturday, 10:23 AM | [dependency-updates](../../.claude/skills/dependency-updates/SKILL.md) |
+| Weekly upkeep | Saturday, 12:46 PM | [upkeep](../../.claude/skills/upkeep/SKILL.md) |
+| Full regression | Monday and Thursday, 8:37 PM | [full-regression](../../.claude/skills/full-regression/SKILL.md){{#STRESS}}, with the [stress tests](stress-tests.md) last{{/STRESS}} |
+{{#CLEANUP}}
+| Mac cleanup | every three days, 5:23 AM, on the Mac itself | `bun mac:cleanup` ([how it decides](../../scripts/mac-cleanup.ts)); no Claude run, so it costs nothing |
+{{/CLEANUP}}
+
+Rules every run follows:
+
+- Read project memory first and write what the next run needs to know last.
+- Stay quiet when there is nothing to say. A reply leads with the result.
+- One pull request at a time, each merged and released before the next.
+- Stop on a p0 or a red `main`, and say so in one line.
+- {{OWNER}}'s typed go is needed for the holds in [merge-pull-request](../../.claude/skills/merge-pull-request/SKILL.md#never), whatever a schedule's prompt says.

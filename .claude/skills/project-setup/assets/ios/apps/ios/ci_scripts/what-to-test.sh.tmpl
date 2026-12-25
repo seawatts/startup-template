@@ -1,0 +1,171 @@
+#!/bin/sh
+# Prints the "What to Test" note for a TestFlight build: what changed in this
+# build and in each of the few builds before it, newest first, one short
+# block per build. A tester reads down until they reach the build they
+# already had, so the note answers "what changed since I last updated"
+# whether they skipped one build or five. The rest of the window follows as
+# one "Earlier" list, and only what does not fit becomes a count.
+# Both uploaders use it: the Mac agent (scripts/ios-testflight-mac.ts) and
+# Xcode Cloud's nightly backup (ci_post_xcodebuild.sh).
+#
+#   what-to-test.sh [<base>] [<head>]
+#
+# <base> is the last uploaded commit (the tag testflight-uploaded). The
+# builds before it come from {{ENV}}_NOTES_BUILDS, a file with one line per
+# upload whose second tab-separated field is the commit it was built from
+# (the Mac agent's app-sizes.tsv); without it only this build gets a block.
+# When <base> is missing or unknown, the window's changes are one block.
+# {{ENV}}_NOTES_HOURS sets the window (the nightly build uses 25),
+# {{ENV}}_NOTES_TZ the zone of the build times ({{TIME_ZONE}} by default) and
+# {{ENV}}_NOTES_BLOCKS how many builds get a block (4).
+# Commit subjects are Conventional Commits: feat, fix, perf, refactor, style,
+# revert and plain subjects are listed; docs, tests and chores are left out,
+# as is a change scoped to the website or server, one about the App Store
+# pictures, and a commit outside the app itself (app-changes.sh). A block
+# with nothing else in it names those changes as "Behind the scenes", so a
+# note always says what changed. Issue numbers are
+# dropped: testers never see them, and so is a leading "iPhone:". The note
+# stays under TestFlight's 4,000-character limit.
+set -eu
+
+base="${1:-}"
+head="${2:-HEAD}"
+hours="${{{ENV}}_NOTES_HOURS:-12}"
+zone="${{{ENV}}_NOTES_TZ:-{{TIME_ZONE}}}"
+blocks="${{{ENV}}_NOTES_BLOCKS:-4}"
+builds="${{{ENV}}_NOTES_BUILDS:-}"
+here="$(cd "$(dirname "$0")" && pwd)"
+head_sha="$(git rev-parse "$head")"
+today="$(TZ="$zone" date +%a)"
+since="$(date -u +%s)"
+since=$((since - hours * 3600))
+
+# Commit subjects as plain lines. `app` keeps the changes a tester can find
+# in the app; `all` keeps every one, marked as behind the scenes.
+plain() {
+  awk -v keep="$1" '
+    {
+      subject = $0
+      kind = "other"
+      scope = ""
+      if (match(subject, /^[a-z]+(\([^)]*\))?!?: /)) {
+        prefix = substr(subject, 1, RLENGTH)
+        subject = substr(subject, RLENGTH + 1)
+        kind = prefix
+        sub(/[(!:].*/, "", kind)
+        if (match(prefix, /\([^)]*\)/)) scope = substr(prefix, RSTART + 1, RLENGTH - 2)
+      }
+      if (keep == "app") {
+        # Website, server and analytics work under apps/ios (figures, shared
+        # assets) is not in the phone build.
+        if (scope ~ /^(web|api|db|analytics|site|marketing|docs)$/) next
+        if (kind !~ /^(feat|fix|perf|refactor|style|revert|other)$/) next
+        # The demo account in the App Store pictures is not in the app.
+        if (tolower(subject) ~ /(app )?store (picture|screenshot|shot)/) next
+      }
+      gsub(/ *\((#[0-9]+(, *)?)+\)/, "", subject)
+      gsub(/ *#[0-9]+/, "", subject)
+      # Every line is about the phone, so a leading "iPhone:" says nothing.
+      sub(/^(iPhone|iOS|ios) *: */, "", subject)
+      if (subject == "") next
+      # "iPhone ..." and "iOS ..." keep their small i.
+      if (subject !~ /^i[A-Z]/) subject = toupper(substr(subject, 1, 1)) substr(subject, 2)
+      print "• " (keep == "app" ? "" : "Behind the scenes: ") subject
+    }
+  ' | sed -e 's/✓/checkmark/g' -e 's/✔/checkmark/g' -e 's/✕/X/g' -e 's/✖/X/g' -e 's/✗/X/g' -e 's/→/to/g'
+  # TestFlight refuses a whole note for one such symbol; the Mac's
+  # testflight-notes.ts cleans any other it finds.
+}
+
+# The iPhone changes in a range a tester can find, newest first.
+changes() {
+  sh "$here/app-changes.sh" --no-merges --format=%s "$@" | plain app
+}
+
+# The same, or when there are none, what the range did change.
+named_changes() {
+  found="$(changes "$@")"
+  [ -n "$found" ] || found="$(git log --no-merges --format=%s "$@" -- apps/ios | plain all)"
+  [ -z "$found" ] || printf '%s\n' "$found"
+}
+
+# When a build's commit merged, as "4:30 PM", or "Sat 4:30 PM" on another day.
+when() {
+  TZ="$zone" git log -1 --date=format-local:'%a|%l:%M %p' --format=%cd "$1" |
+    awk -F '|' -v today="$today" '{ t = $2; gsub(/^ +/, "", t); print ($1 == today ? t : $1 " " t) }'
+}
+
+# The commits builds came from, newest first: this build, <base>, then the
+# ledger's older uploads, each an ancestor of the next and inside the window.
+stops="$(mktemp)"
+trap 'rm -f "$stops"' EXIT
+if [ -n "$base" ] && git rev-parse -q --verify "${base}^{commit}" >/dev/null 2>&1; then
+  printf '%s\n' "$head_sha" "$(git rev-parse "${base}^{commit}")" >"$stops"
+  if [ -n "$builds" ] && [ -f "$builds" ]; then
+    awk -F '\t' 'NF >= 2 { a[++n] = $2 } END { for (i = n; i > 0; i--) print a[i] }' "$builds" >"$stops.ledger"
+    while read -r sha; do
+      full="$(git rev-parse -q --verify "${sha}^{commit}" 2>/dev/null)" || continue
+      last="$(tail -n 1 "$stops")"
+      [ "$full" = "$last" ] && continue
+      grep -qx "$full" "$stops" && continue
+      git merge-base --is-ancestor "$full" "$last" 2>/dev/null || continue
+      [ "$(git log -1 --format=%ct "$full")" -ge "$since" ] || break
+      echo "$full" >>"$stops"
+    done <"$stops.ledger"
+    rm -f "$stops.ledger"
+  fi
+fi
+
+{
+  if [ ! -s "$stops" ]; then
+    lines="$(named_changes --since="${hours} hours ago" "$head")"
+    if [ -n "$lines" ]; then
+      printf 'Last %s hours\n%s\n' "$hours" "$lines"
+    else
+      # A quiet window names the newest change instead.
+      printf 'Newest iPhone change\n%s\n' "$(named_changes -1 "$head")"
+    fi
+  else
+    shown=0
+    prev=""
+    earlier=""
+    while read -r stop; do
+      if [ -n "$prev" ]; then
+        if [ "$shown" -lt "$blocks" ]; then
+          lines="$(named_changes "${stop}..${prev}")"
+          [ -n "$lines" ] || lines="• The same app as the $(when "$stop") build, built again"
+        else
+          lines="$(changes "${stop}..${prev}")"
+        fi
+        if [ "$shown" -lt "$blocks" ]; then
+          if [ "$shown" -eq 0 ]; then title="This build"; else title="$(when "$prev") build"; fi
+          [ "$shown" -gt 0 ] && printf '\n'
+          printf '%s\n' "$title"
+          printf '%s\n' "$lines"
+          shown=$((shown + 1))
+        elif [ -n "$lines" ]; then
+          earlier="${earlier}${lines}
+"
+        fi
+      fi
+      prev="$stop"
+    done <"$stops"
+    # What merged in the window before the oldest build we know about, listed
+    # in full: the tester may have had any of those builds.
+    rest="$(changes --since="${hours} hours ago" "$prev")"
+    [ -n "$rest" ] && earlier="${earlier}${rest}
+"
+    if [ -n "$earlier" ]; then
+      printf '\nEarlier in the last %s hours\n%s' "$hours" "$earlier"
+    fi
+  fi
+} | awk -v budget=3700 '
+  # Keep whole lines under the limit, newest first; once one does not fit,
+  # the older ones become a count.
+  {
+    if (!cut && used + length($0) + 1 <= budget) { print; used += length($0) + 1 }
+    else if ($0 ~ /^• /) cut++
+  }
+  END { if (cut) print "…and " cut " older " (cut == 1 ? "change." : "changes.") }
+'
+printf '\nBuilt from main at %s.\n' "$(git rev-parse --short "$head")"

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Whether the web app needs a new Vercel build (docs/agents/production.md,
+# "Only web changes build"). Prints `true` or `false`.
+#
+#   needs-deploy.sh <production-commit> <head>
+#
+# `false` only when every file changed between the commit production runs and
+# `head` is one the web build never reads: the iPhone and Watch app, agent
+# guides, notes and skills, the iPhone-only scripts and workflow. Anything else,
+# an unknown production commit, or one missing from this checkout's history
+# means `true`, so a doubt always builds.
+set -euo pipefail
+base="${1:-}"
+head="${2:-HEAD}"
+
+if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+  echo true
+  exit 0
+fi
+
+changed=$(git diff --name-only "$base" "$head")
+web=$(printf '%s\n' "$changed" | grep -vE \
+  -e '^$' \
+  -e '^apps/ios/' \
+  -e '^docs/agents/' \
+  -e '^\.claude/' \
+  -e '^skills/' \
+  -e '^scripts/(ios-|mac-cleanup)' \
+  -e '^\.github/workflows/ios-(ui|nightly)\.yml$' \
+  -e '^[^/]+\.md$' || true)
+
+if [ -n "$web" ]; then echo true; else echo false; fi

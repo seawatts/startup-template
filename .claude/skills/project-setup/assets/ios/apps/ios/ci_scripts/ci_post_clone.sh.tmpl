@@ -1,0 +1,44 @@
+#!/bin/sh
+# Xcode Cloud runs this right after it clones the repository, before it
+# resolves packages and archives. {{APP}}.xcodeproj is not committed, so this
+# generates it (with Info.plists and entitlements) from project.yml.
+#
+# The scheduled "Nightly TestFlight" workflow is the backup for the Mac's
+# TestFlight agent (scripts/ios-testflight-mac.ts). It stops here, in about a
+# minute, when TestFlight already has the newest app change (app-changes.sh): the
+# Mac uploaded it (the tag testflight-uploaded contains it), or there has been
+# no change since last night's build. That keeps it far inside the 25 free
+# compute hours a month.
+set -eu
+
+IOS_DIR="${CI_PRIMARY_REPOSITORY_PATH:?}/apps/ios"
+app_changes="$(cd "$(dirname "$0")" && pwd)/app-changes.sh"
+NIGHTLY_WORKFLOW="Nightly TestFlight"
+# A little over a day, so a commit made just before last night's start still counts.
+WINDOW_HOURS="${{{ENV}}_CHANGE_WINDOW_HOURS:-25}"
+
+if [ "${CI_WORKFLOW:-}" = "$NIGHTLY_WORKFLOW" ] && [ "${{{ENV}}_FORCE_BUILD:-}" != "1" ]; then
+  cd "$CI_PRIMARY_REPOSITORY_PATH"
+  # Only a shallow clone lacks history; then build rather than guess.
+  if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || echo true)" = "false" ]; then
+    latest="$(sh "$app_changes" -1 --format=%H HEAD)"
+    git fetch --quiet origin "+refs/tags/testflight-uploaded:refs/tags/testflight-uploaded" 2>/dev/null || true
+    if [ -n "$latest" ] && git merge-base --is-ancestor "$latest" testflight-uploaded 2>/dev/null; then
+      echo "The Mac already uploaded the latest iPhone change; skipping tonight's build."
+      exit 1
+    fi
+    changed="$(sh "$app_changes" -1 --since="${WINDOW_HOURS} hours ago" --format=%h HEAD)"
+    if [ -z "$changed" ]; then
+      echo "No change to the iPhone app in the last ${WINDOW_HOURS} hours; skipping tonight's build."
+      exit 1
+    fi
+    echo "The iPhone app changed (latest ${changed}); building."
+  fi
+fi
+
+export HOMEBREW_NO_AUTO_UPDATE=1
+export HOMEBREW_NO_INSTALL_CLEANUP=1
+command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+cd "$IOS_DIR"
+xcodegen generate

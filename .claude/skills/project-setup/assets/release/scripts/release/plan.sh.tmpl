@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The release workflow's plan step (docs/agents/production.md). Writes one
+# output for the jobs after it:
+#   workflow-deploys=true  once apps/web-app/vercel.json turns off Vercel's own
+#                          deploys of main, so this workflow deploys instead.
+# It plans nothing about migrations: every release migrates. Planning them from
+# the previous push lost one when a queued run was cancelled (the next run's
+# `before` was already past the migration), and pending migrations are the
+# database's own record, which `migrate` reads.
+set -euo pipefail
+out="${GITHUB_OUTPUT:-/dev/stdout}"
+
+# Without node the check below would quietly say "no deploy".
+command -v node >/dev/null || {
+  echo "plan.sh: node is missing, so the deploy setting can't be read." >&2
+  exit 1
+}
+deploys=false
+if enabled=$(node -e '
+  const c = JSON.parse(require("fs").readFileSync("apps/web-app/vercel.json", "utf8"));
+  const d = c.git?.deploymentEnabled;
+  process.stdout.write(String(d === false || (typeof d === "object" && d.main === false)));
+' 2>/dev/null) && [ "$enabled" = true ]; then
+  deploys=true
+fi
+
+echo "workflow-deploys=$deploys" >>"$out"
+echo "This workflow deploys: $deploys."

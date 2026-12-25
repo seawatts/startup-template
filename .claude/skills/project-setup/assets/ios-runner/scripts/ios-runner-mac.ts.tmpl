@@ -1,0 +1,241 @@
+/**
+ * The Mac's self-hosted GitHub runners for iPhone jobs, one per lane of its
+ * simulator queue, all labelled `{{SLUG}}-ios`: they run
+ * the iPhone jobs threads start (ios-ui.yml) and the nightly suite and tidy
+ * (ios-nightly.yml) inside the Mac's simulator queue, so a thread needs no
+ * Remote Control session or folder link to test on the Mac
+ * (docs/agents/ios-mac.md). The release runner (`{{SLUG}}-release`,
+ * ~/actions-runner-{{SLUG}}) stays separate and never touches a simulator.
+ *
+ *   bun ios:runner install     # one runner per lane of the Mac's queue:
+ *                              # download, register, start as services
+ *   bun ios:runner status
+ *   bun ios:runner uninstall   # stop it and remove its registration
+ *
+ * Run `install` once from Terminal on the Mac, in the main checkout: the
+ * runner keeps the PATH of the shell that installed it (bun, xcodegen and
+ * Xcode's tools must be on it). It registers with a one-time token from
+ * `gh` (signed in as {{OWNER}}), or `--token <token>` from the repository's
+ * Settings > Actions > Runners > New self-hosted runner page. The token is
+ * never printed.
+ */
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
+import { join } from 'node:path';
+import { LANE_COUNT } from '../apps/ios/scripts/simulator-queue';
+
+export const REPO = '{{REPO}}';
+export const LABEL = '{{SLUG}}-ios';
+export const RUNNER_DIR = join(homedir(), 'actions-runner-{{SLUG}}-ios');
+
+/**
+ * One runner per lane of the Mac's queue, so as many thread runs go at once
+ * as the Mac has lanes: the first in RUNNER_DIR, the rest beside it with
+ * their number.
+ */
+export function runnerDir(index: number, home = homedir()): string {
+  const base = join(home, 'actions-runner-{{SLUG}}-ios');
+  return index === 1 ? base : `${base}-${index}`;
+}
+
+/** The runner download for this Mac's processor. */
+export function runnerAsset(version: string, arch = process.arch): string {
+  const platform = arch === 'arm64' ? 'osx-arm64' : 'osx-x64';
+  return `https://github.com/actions/runner/releases/download/v${version}/actions-runner-${platform}-${version}.tar.gz`;
+}
+
+/** `config.sh`'s arguments, the token last so nothing logs it. */
+export function configArgs(
+  token: string,
+  name = hostname(),
+  index = 1,
+): string[] {
+  return [
+    '--unattended',
+    '--replace',
+    '--url',
+    `https://github.com/${REPO}`,
+    '--name',
+    `${name.replace(/\.local$/, '')}-{{SLUG}}-ios${index === 1 ? '' : `-${index}`}`,
+    '--labels',
+    LABEL,
+    '--work',
+    '_work',
+    '--token',
+    token,
+  ];
+}
+
+function run(command: string[], cwd = RUNNER_DIR): void {
+  // Never echo a token.
+  const shown = command.map((part, i) =>
+    command[i - 1] === '--token' ? '***' : part,
+  );
+  console.log(`$ ${shown.join(' ')}`);
+  const result = spawnSync(command[0] ?? '', command.slice(1), {
+    cwd,
+    stdio: 'inherit',
+  });
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+function ghToken(kind: 'registration-token' | 'remove-token'): string | null {
+  const gh = spawnSync(
+    'gh',
+    [
+      'api',
+      '-X',
+      'POST',
+      `repos/${REPO}/actions/runners/${kind}`,
+      '--jq',
+      '.token',
+    ],
+    { encoding: 'utf8' },
+  );
+  return gh.status === 0 ? gh.stdout.trim() || null : null;
+}
+
+function tokenFor(
+  kind: 'registration-token' | 'remove-token',
+  args: string[],
+): string {
+  const index = args.indexOf('--token');
+  const given = index === -1 ? undefined : args[index + 1];
+  const token = given ?? ghToken(kind);
+  if (!token) {
+    console.error(
+      `No token. Sign in with \`gh auth login\`, or pass --token from https://github.com/${REPO}/settings/actions/runners/new`,
+    );
+    process.exit(1);
+  }
+  return token;
+}
+
+async function latestVersion(): Promise<string> {
+  const response = await fetch(
+    'https://api.github.com/repos/actions/runner/releases/latest',
+    { headers: { accept: 'application/vnd.github+json' } },
+  );
+  if (!response.ok) {
+    console.error(
+      `Could not look up the runner's version (${response.status}).`,
+    );
+    process.exit(1);
+  }
+  const { tag_name: tag } = (await response.json()) as { tag_name: string };
+  return tag.replace(/^v/, '');
+}
+
+function missingTools(): string[] {
+  return ['bun', 'xcodegen', 'xcodebuild', 'git'].filter(
+    (tool) => spawnSync('which', [tool], { stdio: 'ignore' }).status !== 0,
+  );
+}
+
+async function install(args: string[]) {
+  if (process.platform !== 'darwin') {
+    console.error('Run this on the Mac.');
+    process.exit(1);
+  }
+  const missing = missingTools();
+  if (missing.length > 0) {
+    console.error(
+      `Not on this shell's PATH: ${missing.join(', ')}. The runner keeps this PATH, so fix it first.`,
+    );
+    process.exit(1);
+  }
+  let version: string | null = null;
+  for (let index = 1; index <= LANE_COUNT; index++) {
+    const dir = runnerDir(index);
+    mkdirSync(dir, { recursive: true });
+    if (!existsSync(join(dir, 'config.sh'))) {
+      const first = runnerDir(1);
+      if (index > 1 && existsSync(join(first, 'config.sh'))) {
+        // The same release as the first runner, without its registration.
+        cpSync(first, dir, {
+          filter: (path) =>
+            !/\/(\.runner|\.credentials|\.credentials_rsaparams|\.service|_work|_diag)$/.test(
+              path,
+            ),
+          recursive: true,
+        });
+      } else {
+        version ??= await latestVersion();
+        run(
+          ['curl', '-fsSL', '-o', 'runner.tar.gz', runnerAsset(version)],
+          dir,
+        );
+        run(['tar', 'xzf', 'runner.tar.gz'], dir);
+        run(['rm', 'runner.tar.gz'], dir);
+      }
+    }
+    if (!existsSync(join(dir, '.runner'))) {
+      run(
+        [
+          './config.sh',
+          ...configArgs(
+            tokenFor('registration-token', args),
+            hostname(),
+            index,
+          ),
+        ],
+        dir,
+      );
+    } else {
+      console.log(`Runner ${index}: already registered.`);
+    }
+    // svc.sh install fails when the service exists; that is fine.
+    spawnSync('./svc.sh', ['install'], { cwd: dir, stdio: 'inherit' });
+    run(['./svc.sh', 'start'], dir);
+  }
+  console.log(
+    `${LANE_COUNT} ${LABEL} runner(s) are running, one per lane of this Mac's queue. They start with the Mac; \`bun ios:runner status\` checks them.`,
+  );
+}
+
+/** Every runner folder installed so far, by number. */
+function installed(): string[] {
+  const dirs: string[] = [];
+  for (let index = 1; index <= 16; index++)
+    if (existsSync(join(runnerDir(index), '.runner')))
+      dirs.push(runnerDir(index));
+  return dirs;
+}
+
+function status() {
+  const dirs = installed();
+  console.log(
+    `This Mac's queue has ${LANE_COUNT} lane(s); ${dirs.length} runner(s) installed.`,
+  );
+  for (const dir of dirs) run(['./svc.sh', 'status'], dir);
+}
+
+function uninstall(args: string[]) {
+  const dirs = installed();
+  if (dirs.length === 0) {
+    console.log('Not installed.');
+    return;
+  }
+  for (const dir of dirs) {
+    spawnSync('./svc.sh', ['stop'], { cwd: dir, stdio: 'inherit' });
+    spawnSync('./svc.sh', ['uninstall'], { cwd: dir, stdio: 'inherit' });
+    run(
+      ['./config.sh', 'remove', '--token', tokenFor('remove-token', args)],
+      dir,
+    );
+  }
+}
+
+if (import.meta.main) {
+  const [command, ...args] = process.argv.slice(2);
+  if (command === 'install') await install(args);
+  else if (command === 'status') status();
+  else if (command === 'uninstall') uninstall(args);
+  else {
+    console.error(
+      'Usage: bun ios:runner <install|status|uninstall> [--token <token>]',
+    );
+    process.exit(1);
+  }
+}

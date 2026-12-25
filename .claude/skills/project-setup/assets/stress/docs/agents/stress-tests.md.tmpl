@@ -1,0 +1,51 @@
+# Stress tests
+
+A stress test makes up hundreds of cases from numbered seeds, lets things happen in any order, and checks rules that must hold whatever happened. It finds what nobody thought to write a test for. The same seed always makes the same case, so a failure can be run again.
+
+`bun stress` runs every one on seeds no run has used before. `--cases 5000` runs more, `--only orders` only some. `bun regression` runs them last.
+
+## What is worth one
+
+Code where the order or the mix of events matters more than any single one: syncing between devices, retries and lost answers, pagination and cursors, imports, schedules and clock changes, balances and totals, permissions. A form or a page gets ordinary tests.
+
+| Test | Makes up | Must always hold |
+| --- | --- | --- |
+| (add a row for each) | | |
+
+## Writing one
+
+Name it `<thing>.stress.test.ts` beside the package's other tests:
+
+```ts
+import { test } from 'bun:test';
+import { shrink, stress } from '../../../tooling/testing/src/stress';
+
+test('every device ends with what the server has', async () => {
+  await stress(20, async (seed, random) => {
+    const steps = madeUpSteps(random); // save, edit, delete, retry, go offline
+    if (await inStep(steps)) return [];
+    const fewest = await shrink(steps, async (left) => !(await inStep(left)));
+    return [{ detail: JSON.stringify(fewest), rule: 'devices agree' }];
+  });
+}, 120_000);
+```
+
+- **Rules, not answers.** Say what is true of every case: nothing saved is lost, nothing is counted twice, two readers agree, a list ends, a total is the sum of its parts. Don't write the code a second time to compare with it.
+- **All chance comes from `random`,** and time is passed in. `Math.random()`, the real clock or a random id makes a failure that can't be repeated.
+- **Make the ugly cases common:** the same moment twice, more rows than a page holds, a lost answer after a save, midnight, a clock change, an empty account.
+- **Prove it can fail.** Break the code on purpose once and see the test catch it.
+- Pick the usual count so a plain `bun test` stays under a few seconds.
+- With a database: a local one only, made and dropped by the test (`TEST_POSTGRES_ADMIN_URL`), and skipped without it.
+- Made-up data only. Never seed a case from a real customer's.
+{{#IOS}}
+- In Swift: a test target `{{APP}}StressTests` in `Packages/{{APP}}Kit`, starting from `.claude/skills/project-setup/references/StressRun.swift` in the startup template. `bun stress` runs it once the folder exists.
+{{/IOS}}
+
+## Rules for running them
+
+- A plain `bun test` always runs the same few seeds, so a failure is never a surprise in someone else's change.
+- Run `bun stress` before merging a change to code that has one.
+- One case again: `STRESS_SEED=7 bun test <file>`, as a failure prints it.
+- A failure is a bug in the code or a rule that is wrong. Find out which before changing either. A rule is loosened only with a comment that says when it doesn't hold.
+- A bug it finds also gets a small ordinary test beside the code, so the next failure names it.
+- A hole in security or privacy that it finds goes to {{OWNER}}, not in a public issue.

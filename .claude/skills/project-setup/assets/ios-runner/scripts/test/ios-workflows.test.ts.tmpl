@@ -1,0 +1,144 @@
+// The iPhone workflows' rules (docs/agents/ios-mac.md): the Mac's own runners,
+// the simulator queue, no secrets, and nothing in GitHub's artifact storage.
+import { expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const ROOT = join(import.meta.dir, '../..');
+
+test("iPhone jobs run on the Mac's {{SLUG}}-ios runner, never a billed one", async () => {
+  for (const name of ['ios-ui.yml', 'ios-nightly.yml']) {
+    const text = await Bun.file(join(ROOT, '.github/workflows', name)).text();
+    const jobs = text.match(/^ {4}runs-on: .+$/gm) ?? [];
+    expect(jobs.length).toBeGreaterThan(0);
+    for (const runsOn of jobs)
+      expect(runsOn).toBe('    runs-on: [self-hosted, macOS, {{SLUG}}-ios]');
+    expect(text).not.toContain('secrets.');
+    expect(text).not.toMatch(/^\s+(run: )?xcodebuild/m);
+  }
+});
+
+test('the nightly suite stops before the job does, so its reports and issue still run', async () => {
+  const nightly = await Bun.file(
+    join(ROOT, '.github/workflows/ios-nightly.yml'),
+  ).text();
+  const job = Number(nightly.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1]);
+  const suite = nightly
+    .split('id: suite')[1]
+    ?.split('\n      - ')[0]
+    ?.match(/^ {8}timeout-minutes: (\d+)$/m)?.[1];
+  expect(Number(suite)).toBeGreaterThan(0);
+  // At least half an hour for the reports, the issue, the bundle and the tidy.
+  expect(job - Number(suite)).toBeGreaterThanOrEqual(30);
+});
+
+test('the iPhone UI workflow runs only by hand, with no secrets', async () => {
+  const overflow = await Bun.file(
+    join(ROOT, '.github/workflows/ios-ui.yml'),
+  ).text();
+  const on = overflow.split('\non:\n')[1]?.split('\npermissions:')[0] ?? '';
+  expect(on).toMatch(/^ {2}workflow_dispatch:/);
+  expect(on).not.toMatch(/^ {2}(push|pull_request|schedule)/m);
+  expect(overflow).not.toContain('secrets.');
+  expect(overflow).toContain('contents: read');
+  // Through the queue's commands, so the runner uses one simulator too.
+  expect(overflow).toContain('bun ios:test');
+  expect(overflow).not.toMatch(/^\s+(run: )?xcodebuild/m);
+});
+
+test("the iPhone UI job keeps its screenshots on the Mac, never in GitHub's storage", async () => {
+  // Artifact storage is one small pool for every private repository on the
+  // account; a full pool stopped the screenshots.
+  const ui = await Bun.file(join(ROOT, '.github/workflows/ios-ui.yml')).text();
+  expect(ui).not.toContain('actions/upload-artifact');
+  expect(ui).toContain(
+    '$HOME/{{MAC_CHECKOUT}}/.review-shots/ios-ui-$GITHUB_RUN_ID',
+  );
+  expect(ui).toContain('export TEST_RUNNER_{{ENV}}_SHOTS="$OUT/shots"');
+});
+
+test('one iPhone UI job runs every class it is given, from one build', () => {
+  const steps = spawnSync(
+    'bash',
+    [
+      '-c',
+      `ONLY_TESTING="$1"; args=(); for target in \${ONLY_TESTING//,/ }; do args+=("-only-testing:$target"); done; printf '%s\\n' "\${args[@]}"`,
+      'bash',
+      '{{APP}}UITests/HomeUITests, {{APP}}Tests/HomeShotTests',
+    ],
+    { encoding: 'utf8' },
+  );
+  expect(steps.stdout.trim().split('\n')).toEqual([
+    '-only-testing:{{APP}}UITests/HomeUITests',
+    '-only-testing:{{APP}}Tests/HomeShotTests',
+  ]);
+  const overflow = readFileSync(
+    join(ROOT, '.github/workflows/ios-ui.yml'),
+    'utf8',
+  );
+  expect(overflow).toContain(
+    'for target in ${ONLY_TESTING//,/ }; do args+=("-only-testing:$target"); done',
+  );
+  expect(overflow).toContain('bun ios:test "${args[@]}"');
+});
+
+// A push to main that changed apps/ios wakes the Mac's TestFlight agent
+// (scripts/release/wake-testflight.sh) and never fails the release.
+const wake = (files: string[]) => {
+  const dir = mkdtempSync(join(tmpdir(), '{{SLUG}}-wake-'));
+  const git = (...args: string[]) =>
+    Bun.spawnSync(
+      ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+      {
+        cwd: dir,
+      },
+    );
+  git('init', '-q');
+  writeFileSync(join(dir, 'README.md'), 'a');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const before = git('rev-parse', 'HEAD').stdout.toString().trim();
+  for (const file of files) {
+    mkdirSync(join(dir, file, '..'), { recursive: true });
+    writeFileSync(join(dir, file), 'b');
+  }
+  git('add', '.');
+  git('commit', '-qm', 'change');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  const calls = join(dir, 'calls');
+  writeFileSync(
+    join(bin, 'launchctl'),
+    `#!/bin/bash\necho "$@" >> ${calls}\n`,
+    { mode: 0o755 },
+  );
+  const result = Bun.spawnSync(
+    ['bash', join(ROOT, 'scripts/release/wake-testflight.sh')],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        PUSHED_BEFORE: before,
+      },
+    },
+  );
+  expect(result.exitCode).toBe(0);
+  let called = '';
+  try {
+    called = readFileSync(calls, 'utf8');
+  } catch {}
+  return called;
+};
+
+test('an iPhone change wakes the TestFlight agent, anything else does not', () => {
+  expect(wake(['apps/ios/Sources/App.swift'])).toContain('kickstart gui/');
+  expect(wake(['apps/ios/Sources/App.swift'])).not.toContain(' -k ');
+  expect(wake(['apps/web-app/src/page.tsx'])).toBe('');
+  expect(wake(['apps/ios/UITests/AppStoreShotsUITests.swift'])).toBe('');
+  expect(
+    readFileSync(join(ROOT, '.github/workflows/production.yml'), 'utf8'),
+  ).toContain('bash scripts/release/wake-testflight.sh');
+});

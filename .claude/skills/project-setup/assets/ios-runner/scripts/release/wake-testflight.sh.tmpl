@@ -1,0 +1,29 @@
+#!/bin/bash
+# Wakes the Mac's TestFlight agent (launchd label {{SLUG}}.testflight) right
+# after a push to main that changed the iPhone app, so a merge reaches TestFlight
+# without waiting for the agent's next 10-minute pass. A pass already running
+# is left alone (kickstart without -k): it looks at main again when its upload
+# ends. The agent itself decides what to build. Never fails the release: a Mac without the agent just logs it.
+set -uo pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+label="gui/$(id -u)/{{SLUG}}.testflight"
+before="${PUSHED_BEFORE:-}"
+if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ] ||
+  ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+  range="HEAD~1..HEAD"
+else
+  range="$before..HEAD"
+fi
+
+if [ -z "$(sh "$root/apps/ios/ci_scripts/app-changes.sh" -1 --format=%h "$range")" ]; then
+  echo "No iPhone change in $range; the TestFlight agent is not woken."
+  exit 0
+fi
+
+if launchctl kickstart "$label" 2>/dev/null; then
+  echo "Woke the TestFlight agent for $range."
+else
+  echo "Could not wake $label (not installed on this Mac?); it runs on its own schedule."
+fi
+exit 0

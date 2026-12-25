@@ -1,0 +1,49 @@
+# The iPhone part
+
+What `--parts ios` expects of the app, how to turn each piece on, and what it was worth.
+
+## What the app needs first
+
+| Needed | Why |
+| --- | --- |
+| `apps/ios/project.yml` (XcodeGen) with the app's target and scheme named exactly like `app` in the setup file | Every command builds `-scheme <app>`. |
+| No `.xcodeproj` in git | It is generated, and a committed one conflicts on every branch. |
+| `configFiles` in `project.yml` pointing Debug and Release at `Config/Base.xcconfig` | The version, team and signing live there. The version check reads it. Remove the same settings from `project.yml`. |
+| A unit test target `<app>Tests` in `Tests/` and a UI test target `<app>UITests` in `UITests/`, both in the scheme | `bun ios:test` and the nightly find classes there. |
+| Optional: a Swift package `Packages/<app>Kit` | Logic tested without a simulator. `bun ios:kit` and the premerge check start working once it exists. |
+| Every bundle id (app, widgets, watch) registered in the Apple team and listed in `REGISTERED_BUNDLE_IDS` in `scripts/ios-release.ts` | An archive fails to sign without it. A test compares the list with `project.yml`. |
+| Xcode, XcodeGen and Bun on the Mac, and the Mac awake | It does the building. |
+
+## Turning it on
+
+1. `bun ios:compile`, then `bun ios:test` on the Mac. `bun ios:status` should show every lane free afterwards.
+2. App Store Connect API key: the owner creates it and puts it in the secret manager. `scripts/agent-secrets.sh names` lists the names; nothing prints a value.
+3. `bun ios:archive` once by hand, with no upload. Fix signing here, not in the agent.
+4. TestFlight: make a second clone at `~/<checkout>-release`, run `bun ios:testflight install` in it, merge a small iPhone change and check `bun scripts/testflight-lag.ts 0.5`. Internal testers only.
+5. With `runner: self-hosted`: `bun ios:runner install`, start `ios-ui.yml` once by hand, then let the nightly run.
+6. `bun mac:cleanup --dry-run`, show the owner the list, then `bun mac:cleanup install`.
+
+## Public repository or private
+
+- **Private:** use the Mac's own runners (`runner: self-hosted`). They cost nothing, and GitHub's macOS minutes are billed.
+- **Public:** the installer refuses self-hosted runners, because a stranger's pull request could run code on the Mac. Run the iPhone commands in a session on the Mac. TestFlight still works: the agent looks every ten minutes. Check GitHub's current pricing before using its macOS machines.
+
+## What made it fast
+
+Measured on the app this came from, December 2026:
+
+| | Before | After |
+| --- | --- | --- |
+| Merge to TestFlight, median of 12 builds | 16.4 min | 8.6 min |
+| First commit to merged, 16 pull requests | 15.5 min | 6.9 min |
+| Merge checks for an iPhone screen change | about 3.5 min | 8 s |
+| Merge checks when everything changed | about 6.5 min | 5 min |
+
+In order of effect:
+
+1. Checks that already passed on the same files aren't run again.
+2. The TestFlight agent is an Interactive process, and the merge wakes it.
+3. Each lane keeps one warm checkout, so Xcode rebuilds only what changed.
+4. Logic lives in a Swift package tested without a simulator.
+5. Render tests take the review pictures instead of UI test tours.
+6. An iPhone-only merge builds nothing on the web host.

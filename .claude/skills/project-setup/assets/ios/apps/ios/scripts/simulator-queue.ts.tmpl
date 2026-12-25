@@ -1,0 +1,858 @@
+// As many Xcode runs at once as the Mac can hold (LANE_COUNT, from its memory
+// and cores), for every thread, worktree and the Mac's GitHub runners.
+//
+// Each `bun ios:*` command that builds or uses a simulator takes one of
+// LANE_COUNT lane locks that live outside the checkout
+// (~/Library/Caches/{{SLUG}}-ios), so worktrees queue behind each other instead
+// of each booting their own simulators. Each lane has its own simulators
+// ("{{APP}} queue iPhone 17", "{{APP}} queue 2 iPhone 17"), found by UDID, and
+// its own fixed checkout that the run's sources are copied into, so its
+// build folder stays warm whichever worktree asked. When a run ends (pass,
+// fail, Ctrl-C or a killed session) only its lane's simulators are shut
+// down: a simulator someone else booted is never touched. A lock whose
+// process is gone is taken over, however long a live one runs, and the lane's
+// next run stops an xcodebuild a killed run left behind. Every run appends
+// its wait and run time to runs.jsonl beside the locks.
+import { spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { availableParallelism, homedir, totalmem } from 'node:os';
+import { dirname, join } from 'node:path';
+
+/** Where the lane locks, the lane checkouts and the run log live. */
+export const QUEUE_DIR =
+  process.env.{{ENV}}_IOS_QUEUE ??
+  join(homedir(), 'Library', 'Caches', '{{SLUG}}-ios');
+/** The most lanes any Mac gets: past this, runs slow each other down. */
+export const MAX_LANES = 6;
+
+/**
+ * How many runs a Mac takes at once, from its memory and cores: a lane
+ * (a simulator, its test runner and an xcodebuild) wants about 8 GB and three
+ * cores. Every process on one Mac works it out the same way, so they agree.
+ */
+export function lanesFor(memoryBytes: number, cores: number): number {
+  const byMemory = Math.floor(memoryBytes / 1024 ** 3 / 8);
+  const byCores = Math.floor(cores / 3);
+  return Math.max(1, Math.min(MAX_LANES, byMemory, byCores));
+}
+
+/** How many runs the Mac takes at once, each on its own simulator. */
+export const LANE_COUNT =
+  Number(process.env.{{ENV}}_IOS_LANES) > 0
+    ? Number(process.env.{{ENV}}_IOS_LANES)
+    : lanesFor(totalmem(), availableParallelism());
+const HOLDER_FILE = 'holder.json';
+export const RUN_LOG = 'runs.jsonl';
+/** A lock folder just made, before its holder file is written. */
+const FRESH_MS = 30 * 1000;
+const POLL_MS = 5 * 1000;
+/**
+ * How long a queued run defers to xcodebuild runs that skipped the queue, on
+ * a Mac with no room for one more (`hasRoom`). It holds its lane meanwhile,
+ * so this stays short: at ten minutes it cost 44 of 198 jobs about 220
+ * minutes in a week.
+ */
+export const OUTSIDE_WAIT_MS = 2 * 60 * 1000;
+/** How long a leftover xcodebuild gets to stop before it is killed. */
+const LEFTOVER_STOP_MS = 10 * 1000;
+/** Slack between a process's start in `ps` and the clock in its lock. */
+const START_SLACK_MS = 60 * 1000;
+
+export type Holder = {
+  command: string;
+  cwd: string;
+  pid: number;
+  started: number;
+};
+
+/**
+ * Lane 1 keeps the lock name and simulator names from before lanes, so a
+ * worktree still on the old one-lock queue waits for lane 1 as it always did.
+ */
+export function laneLock(lane: number, dir = QUEUE_DIR): string {
+  return join(dir, lane === 1 ? 'simulator.lock' : `simulator-${lane}.lock`);
+}
+
+/** The lane's fixed checkout of apps/ios, where its builds run. */
+export function laneCheckout(lane: number, dir = QUEUE_DIR): string {
+  return join(dir, 'lanes', String(lane), 'apps', 'ios');
+}
+
+/** The lane this process holds (1 until it holds one). */
+let currentLane = 1;
+export function heldLane(): number {
+  return currentLane;
+}
+
+export function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: alive, owned by someone else.
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Milliseconds in `ps`'s etime, `[[dd-]hh:]mm:ss`; null if it isn't one. */
+export function elapsedMs(etime: string): number | null {
+  const match = etime.trim().match(/^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/);
+  if (!match) return null;
+  const [days, hours, mins, secs] = match.slice(1).map((n) => Number(n ?? 0));
+  return (
+    ((((days ?? 0) * 24 + (hours ?? 0)) * 60 + (mins ?? 0)) * 60 +
+      (secs ?? 0)) *
+    1000
+  );
+}
+
+/** Whether a process that began at `began` is too new to have made the lock. */
+export function pidReused(holder: Holder, began: number): boolean {
+  return began > holder.started + START_SLACK_MS;
+}
+
+/**
+ * Whether the run that made the lock still runs. Locks outlive a restart of
+ * the Mac, so its pid may belong to another process by now: one that began
+ * after the lock was made isn't the holder.
+ */
+export function holderAlive(holder: Holder): boolean {
+  if (!processAlive(holder.pid)) return false;
+  const listed = spawnSync('ps', ['-o', 'etime=', '-p', String(holder.pid)], {
+    encoding: 'utf8',
+  });
+  const elapsed = elapsedMs(listed.stdout ?? '');
+  return elapsed === null || !pidReused(holder, Date.now() - elapsed);
+}
+
+/**
+ * Whether a waiting run may take the lock over. Never from a live run, however
+ * long it has held the lane (the nightly suite takes over four hours): two
+ * runs on one simulator kill each other's tests.
+ */
+export function isStale(
+  holder: Holder | null,
+  lockAgeMs: number,
+  alive: (holder: Holder) => boolean = holderAlive,
+): boolean {
+  if (!holder) return lockAgeMs > FRESH_MS;
+  return !alive(holder);
+}
+
+/** The name of the simulator a lane owns for a device type. */
+export function queueDeviceName(type: string, lane = 1): string {
+  return lane === 1 ? `{{APP}} queue ${type}` : `{{APP}} queue ${lane} ${type}`;
+}
+
+type SimctlList = {
+  devices: Record<
+    string,
+    { isAvailable?: boolean; name: string; udid: string }[]
+  >;
+};
+
+/**
+ * Whether a simctl runtime key ("com.apple.CoreSimulator.SimRuntime.iOS-27-0")
+ * is older than the newest one listed for the same platform.
+ */
+export function isOutdatedRuntime(runtime: string, all: string[]): boolean {
+  const parse = (key: string) => {
+    const match = /SimRuntime\.([A-Za-z]+)-([\d-]+)$/.exec(key);
+    return match
+      ? { platform: match[1], version: (match[2] ?? '').split('-').map(Number) }
+      : null;
+  };
+  const own = parse(runtime);
+  if (!own) return false;
+  const newer = (a: number[], b: number[]) => {
+    for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+      const d = (a[i] ?? 0) - (b[i] ?? 0);
+      if (d !== 0) return d > 0;
+    }
+    return false;
+  };
+  return all.some((key) => {
+    const other = parse(key);
+    return (
+      other !== null &&
+      other.platform === own.platform &&
+      newer(other.version, own.version)
+    );
+  });
+}
+
+/** UDIDs this process booted through the queue, shut down when it ends. */
+const owned = new Set<string>();
+
+/**
+ * The queue's own simulator for a device type ("iPhone 17"), made once and
+ * reused by every run, so the queue never boots or shuts down anyone else's.
+ * Null where there is no simctl (Linux), so the caller falls back to a name.
+ */
+export function queueDevice(type: string): string | null {
+  const name = queueDeviceName(type, currentLane);
+  const listed = spawnSync('xcrun', ['simctl', 'list', 'devices', '-j'], {
+    encoding: 'utf8',
+  });
+  if (listed.status !== 0 || !listed.stdout) return null;
+  // A simulator made before Xcode updated keeps its old runtime, and a test
+  // bundle built with the new SDK can fail to load on it (the store shots'
+  // iPhone 17 Pro Max), so an outdated one is made again.
+  const installed = spawnSync('xcrun', ['simctl', 'list', 'runtimes', '-j'], {
+    encoding: 'utf8',
+  });
+  const runtimes =
+    installed.status === 0 && installed.stdout
+      ? (
+          JSON.parse(installed.stdout) as {
+            runtimes: { identifier: string; isAvailable?: boolean }[];
+          }
+        ).runtimes
+          .filter((r) => r.isAvailable !== false)
+          .map((r) => r.identifier)
+      : [];
+  let udid: string | undefined;
+  for (const [runtime, list] of Object.entries(
+    (JSON.parse(listed.stdout) as SimctlList).devices,
+  )) {
+    const found = list.find((d) => d.name === name && d.isAvailable !== false);
+    if (!found) continue;
+    if (isOutdatedRuntime(runtime, runtimes)) {
+      spawnSync('xcrun', ['simctl', 'delete', found.udid], { stdio: 'ignore' });
+      console.log(
+        `Made the queue's simulator "${name}" again on a newer runtime.`,
+      );
+    } else udid = found.udid;
+  }
+  if (!udid) {
+    const made = spawnSync('xcrun', ['simctl', 'create', name, type], {
+      encoding: 'utf8',
+    });
+    udid = made.stdout?.trim();
+    if (made.status !== 0 || !udid) {
+      console.error(`Could not create the queue's simulator "${name}".`);
+      process.exit(1);
+    }
+    console.log(`Created the queue's simulator "${name}" (${udid}).`);
+  }
+  if (!owned.has(udid)) {
+    // A run before this one may have been killed with it still up.
+    spawnSync('xcrun', ['simctl', 'shutdown', udid], { stdio: 'ignore' });
+    owned.add(udid);
+  }
+  return udid;
+}
+
+/** Shuts down only the queue's own simulators. */
+export function shutdownOwned(): void {
+  for (const udid of owned)
+    spawnSync('xcrun', ['simctl', 'shutdown', udid], { stdio: 'ignore' });
+}
+
+/** Booted simulators, as simctl lists them. */
+function booted(): { name: string; udid: string }[] {
+  const listed = spawnSync(
+    'xcrun',
+    ['simctl', 'list', 'devices', 'booted', '-j'],
+    { encoding: 'utf8' },
+  );
+  if (listed.status !== 0 || !listed.stdout) return [];
+  return Object.values(
+    (JSON.parse(listed.stdout) as SimctlList).devices,
+  ).flat();
+}
+
+export type MacProcess = {
+  pid: number;
+  parent: number;
+  /** The executable, a full path on macOS. */
+  program: string;
+  /** The whole command line. */
+  command: string;
+};
+
+/**
+ * Whether an xcodebuild only makes a device archive or exports one, as the
+ * TestFlight agent's upload does. It boots no simulator, which is what the
+ * Mac runs out of, so nothing waits for it.
+ */
+export function isArchive(command: string): boolean {
+  return /\s(archive|-exportArchive)(\s|$)/.test(command);
+}
+
+/**
+ * The xcodebuild runs in `processes` that belong to no lane: not started by
+ * one of `holders`, and not an archive.
+ */
+export function outsideBuilds(
+  processes: MacProcess[],
+  holders: Set<number>,
+): number[] {
+  const parent = new Map(processes.map((each) => [each.pid, each.parent]));
+  return processes
+    .filter(
+      (each) =>
+        /(^|\/)xcodebuild$/.test(each.program) && !isArchive(each.command),
+    )
+    .map((each) => each.pid)
+    .filter((pid) => {
+      for (let at = pid, hops = 0; at > 1 && hops < 64; hops++) {
+        if (holders.has(at)) return false;
+        at = parent.get(at) ?? 0;
+      }
+      return true;
+    });
+}
+
+/**
+ * Whether the Mac holds the lanes in use (this run's too) and the builds
+ * outside the queue at once. An outside build weighs about what a lane does,
+ * and the Mac has a set number of those; waiting whenever there was one cost
+ * 24 of 31 runs two minutes each with most lanes free.
+ */
+export function hasRoom(
+  lanesInUse: number,
+  outside: number,
+  lanes = LANE_COUNT,
+): boolean {
+  return lanesInUse + outside <= lanes;
+}
+
+/**
+ * What an outside build is, for the log: its action and its project, never
+ * the whole command line.
+ */
+export function describeOutside(pid: number, command: string): string {
+  const project = command.match(/-(?:project|workspace)\s+(\S+)/)?.[1];
+  const action = command
+    .match(
+      /\s(test-without-building|build-for-testing|test|build|clean|analyze)(?=\s|$)/g,
+    )
+    ?.at(-1)
+    ?.trim();
+  return `pid ${pid}: ${action ?? 'xcodebuild'}${project ? ` of ${project}` : ''}`;
+}
+
+/** `ps` output of a pid and one more column, by pid. */
+function psColumn(column: string): Map<number, string> {
+  const listed = spawnSync('ps', ['-axww', '-o', `pid=,${column}=`], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const values = new Map<number, string>();
+  for (const line of (listed.stdout ?? '').split('\n')) {
+    const match = line.trim().match(/^(\d+)\s+(.*)$/);
+    if (match) values.set(Number(match[1]), match[2] ?? '');
+  }
+  return values;
+}
+
+/**
+ * xcodebuild runs that skipped the queue (a thread calling it directly).
+ * Called only while this process holds a lane and before its own build; an
+ * xcodebuild started by another lane's holder belongs to the queue and is
+ * left out, and so is an archive.
+ */
+export function outsideRuns(
+  dir = QUEUE_DIR,
+): { command: string; pid: number }[] {
+  const parents = psColumn('ppid');
+  const programs = psColumn('comm');
+  const commands = psColumn('command');
+  const holders = new Set<number>([process.pid]);
+  for (let lane = 1; lane <= LANE_COUNT; lane++) {
+    const holder = readHolder(laneLock(lane, dir));
+    if (holder) holders.add(holder.pid);
+  }
+  return outsideBuilds(
+    [...programs].map(([pid, program]) => ({
+      command: commands.get(pid) ?? '',
+      parent: Number(parents.get(pid) ?? 0),
+      pid,
+      program,
+    })),
+    holders,
+  ).map((pid) => ({ command: commands.get(pid) ?? '', pid }));
+}
+
+/** How many lanes a live run holds. */
+function lanesInUse(dir: string): number {
+  let held = 0;
+  for (let lane = 1; lane <= LANE_COUNT; lane++) {
+    const holder = readHolder(laneLock(lane, dir));
+    if (holder && processAlive(holder.pid)) held++;
+  }
+  return held;
+}
+
+/**
+ * The xcodebuild runs a killed run left going in this lane, from
+ * `ps -axo pid=,ppid=,command=`: they build the lane's own checkout and their
+ * parent is gone (launchd, pid 1, has them). A live run's xcodebuild still has
+ * its parent, and one outside the queue never builds a lane's checkout.
+ */
+export function leftoverRuns(listing: string, checkout: string): number[] {
+  return listing.split('\n').flatMap((line) => {
+    const match = line.trim().match(/^(\d+)\s+1\s+(\S+)\s(.*)$/);
+    if (!match || !/(^|\/)xcodebuild$/.test(match[2] ?? '')) return [];
+    return match[3]?.includes(`${checkout}/`) ? [Number(match[1])] : [];
+  });
+}
+
+/** Stops this lane's leftovers. Called only while this process holds it. */
+async function stopLeftovers(lane: number, dir: string): Promise<void> {
+  const listed = spawnSync('ps', ['-axwwo', 'pid=,ppid=,command='], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const pids = leftoverRuns(listed.stdout ?? '', laneCheckout(lane, dir));
+  if (pids.length === 0) return;
+  console.log(
+    `Stopping xcodebuild a killed run left in lane ${lane} (pid ${pids.join(', ')}).`,
+  );
+  await stopRuns(pids);
+}
+
+/** Asks each process to stop, and kills one still there after `graceMs`. */
+export async function stopRuns(
+  pids: number[],
+  graceMs = LEFTOVER_STOP_MS,
+): Promise<void> {
+  const signal = (name: 'SIGKILL' | 'SIGTERM') => {
+    for (const pid of pids)
+      try {
+        process.kill(pid, name);
+      } catch {
+        // Already gone.
+      }
+  };
+  signal('SIGTERM');
+  const asked = Date.now();
+  while (pids.some(processAlive) && Date.now() - asked < graceMs)
+    await sleep(250);
+  if (pids.some(processAlive)) signal('SIGKILL');
+}
+
+export function readHolder(lock = laneLock(1)): Holder | null {
+  try {
+    return JSON.parse(readFileSync(join(lock, HOLDER_FILE), 'utf8')) as Holder;
+  } catch {
+    return null;
+  }
+}
+
+function lockAge(lock: string): number {
+  try {
+    return Date.now() - statSync(lock).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+function tryTake(lock: string, holder: Holder): boolean {
+  mkdirSync(dirname(lock), { recursive: true });
+  try {
+    // mkdir is atomic: exactly one waiter makes the folder.
+    mkdirSync(lock);
+  } catch {
+    return false;
+  }
+  writeFileSync(join(lock, HOLDER_FILE), JSON.stringify(holder));
+  return true;
+}
+
+function describe(holder: Holder | null): string {
+  if (!holder) return 'another run';
+  const minutes = Math.round((Date.now() - holder.started) / 60000);
+  return `"${holder.command}" (pid ${holder.pid}, ${holder.cwd}, ${minutes} min)`;
+}
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+export type RunRecord = {
+  /** When the run finished, ISO. */
+  at: string;
+  command: string;
+  /** The worktree folder's name, which is the branch's short name. */
+  checkout: string;
+  code: number;
+  lane: number;
+  runMs: number;
+  /** "actions" for the Mac's GitHub runner, "thread" otherwise. */
+  source: 'actions' | 'thread';
+  waitMs: number;
+};
+
+export function appendRun(record: RunRecord, dir = QUEUE_DIR): void {
+  try {
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, RUN_LOG), `${JSON.stringify(record)}\n`);
+  } catch {
+    // The log is a convenience; a run never fails over it.
+  }
+}
+
+export function readRuns(dir = QUEUE_DIR): RunRecord[] {
+  try {
+    return readFileSync(join(dir, RUN_LOG), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as RunRecord);
+  } catch {
+    return [];
+  }
+}
+
+function percentile(values: number[], p: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return (
+    sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0
+  );
+}
+
+const minutes = (ms: number) => `${(ms / 60000).toFixed(1)} min`;
+
+/** Median and p90 wait and run time over the runs since `since`. */
+export function summarizeRuns(runs: RunRecord[], since: number): string {
+  const recent = runs.filter((run) => Date.parse(run.at) >= since);
+  if (recent.length === 0) return 'Runs in the last day: none';
+  const waits = recent.map((run) => run.waitMs);
+  const times = recent.map((run) => run.runMs);
+  const failed = recent.filter((run) => run.code !== 0).length;
+  return [
+    `Runs in the last day: ${recent.length} (${failed} failed)`,
+    `  wait: median ${minutes(percentile(waits, 0.5))}, p90 ${minutes(percentile(waits, 0.9))}`,
+    `  run:  median ${minutes(percentile(times, 0.5))}, p90 ${minutes(percentile(times, 0.9))}`,
+  ].join('\n');
+}
+
+/**
+ * Waits for a free lane, then holds it until this process exits, and returns
+ * the lane's number.
+ */
+export async function acquire(
+  command: string,
+  options: { dir?: string; keepBooted?: boolean; lane?: number } = {},
+): Promise<number> {
+  const dir = options.dir ?? QUEUE_DIR;
+  // A run that names its lane (`{{ENV}}_IOS_LANE=<n> bun ios:locked`) waits
+  // for that lane only, so a command that acts on lane n's simulator never
+  // runs while another run uses it.
+  const only =
+    options.lane && options.lane >= 1 && options.lane <= LANE_COUNT
+      ? options.lane
+      : 0;
+  if (options.lane && only === 0)
+    throw new Error(
+      `{{ENV}}_IOS_LANE=${options.lane} names no lane; this Mac has ${LANE_COUNT}.`,
+    );
+  const queued = Date.now();
+  const me: Holder = {
+    command,
+    cwd: process.cwd(),
+    pid: process.pid,
+    started: queued,
+  };
+  let announced = false;
+  let lane = 0;
+  while (lane === 0) {
+    for (
+      let candidate = only || 1;
+      candidate <= (only || LANE_COUNT) && lane === 0;
+      candidate++
+    ) {
+      const lock = laneLock(candidate, dir);
+      if (tryTake(lock, me)) {
+        lane = candidate;
+        break;
+      }
+      const holder = readHolder(lock);
+      if (holder?.pid === process.pid) return candidate;
+      if (isStale(holder, lockAge(lock))) {
+        console.log(
+          `Taking over the simulator lock of lane ${candidate} from ${describe(holder)}.`,
+        );
+        rmSync(lock, { force: true, recursive: true });
+        candidate--;
+      }
+    }
+    if (lane !== 0) break;
+    if (!announced) {
+      if (only)
+        console.log(
+          `Lane ${only} is busy with ${describe(readHolder(laneLock(only, dir)))}; waiting for it.`,
+        );
+      else {
+        const busy = Array.from({ length: LANE_COUNT }, (_, i) =>
+          describe(readHolder(laneLock(i + 1, dir))),
+        ).join(' and ');
+        console.log(`The Mac is busy with ${busy}; waiting for a lane.`);
+      }
+      announced = true;
+    }
+    await sleep(POLL_MS);
+  }
+  currentLane = lane;
+  const lock = laneLock(lane, dir);
+  const started = Date.now();
+  // The holder file says when the run started, not when it queued.
+  writeFileSync(join(lock, HOLDER_FILE), JSON.stringify({ ...me, started }));
+  console.log(`Running in lane ${lane}.`);
+  let released = false;
+  const release = (code: number) => {
+    if (released) return;
+    released = true;
+    if (!options.keepBooted) shutdownOwned();
+    if (readHolder(lock)?.pid === process.pid)
+      rmSync(lock, { force: true, recursive: true });
+    appendRun(
+      {
+        at: new Date().toISOString(),
+        checkout:
+          (process.env.INIT_CWD ?? process.cwd()).split('/').pop() ?? '',
+        code,
+        command,
+        lane,
+        runMs: Date.now() - started,
+        source: process.env.GITHUB_ACTIONS === 'true' ? 'actions' : 'thread',
+        waitMs: started - queued,
+      },
+      dir,
+    );
+  };
+  process.on('exit', (code) => release(code));
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+    process.on(signal, () => {
+      release(130);
+      process.exit(130);
+    });
+  await stopLeftovers(lane, dir);
+  // Runs that skipped the queue compete for the same CPU and memory: when the
+  // Mac is full, give them a while to finish, then go ahead (their simulators
+  // are never touched either way).
+  const waitedSince = Date.now();
+  let said = false;
+  for (;;) {
+    const outside = outsideRuns(dir);
+    if (outside.length === 0) break;
+    const room = hasRoom(lanesInUse(dir), outside.length);
+    if (!said) {
+      const list = outside
+        .map((each) => describeOutside(each.pid, each.command))
+        .join('; ');
+      console.log(
+        room
+          ? `Going ahead beside xcodebuild outside the queue (${list}).`
+          : `The Mac is full; waiting up to ${OUTSIDE_WAIT_MS / 60000} minutes for xcodebuild outside the queue (${list}).`,
+      );
+      said = true;
+    }
+    if (room || Date.now() - waitedSince >= OUTSIDE_WAIT_MS) break;
+    await sleep(POLL_MS);
+  }
+  return lane;
+}
+
+/** Folders and files a lane checkout never takes from the run's sources. */
+export function skipInLane(relative: string): boolean {
+  const parts = relative.split('/');
+  const name = parts.at(-1) ?? '';
+  if (
+    parts.length === 1 &&
+    ['build', 'DerivedData', '{{APP}}.xcodeproj', 'TestFlight'].includes(name)
+  )
+    return true;
+  // XcodeGen writes these from project.yml in the lane itself.
+  if (
+    parts.length === 2 &&
+    parts[0] === 'Config' &&
+    /(-Info\.plist|\.entitlements)$/.test(name)
+  )
+    return true;
+  return (
+    name === '.build' ||
+    name === '.swiftpm' ||
+    name === '.DS_Store' ||
+    name.endsWith('.xcresult')
+  );
+}
+
+/**
+ * Makes `target` hold the same files as `source` (apps/ios of the worktree
+ * that asked), writing only files whose contents differ, so an unchanged file
+ * keeps the lane's modification time and Xcode rebuilds only what differs
+ * from the lane's last run, whichever worktree that was. Returns how many
+ * files it wrote or removed.
+ */
+export function syncTree(
+  source: string,
+  target: string,
+  skip: (relative: string) => boolean = skipInLane,
+  relative = '',
+): number {
+  let changed = 0;
+  mkdirSync(join(target, relative), { recursive: true });
+  const wanted = new Set<string>();
+  for (const entry of readdirSync(join(source, relative), {
+    withFileTypes: true,
+  })) {
+    const path = relative ? `${relative}/${entry.name}` : entry.name;
+    if (skip(path)) continue;
+    wanted.add(entry.name);
+    const from = join(source, path);
+    const to = join(target, path);
+    const existing = existsSync(to) || isLink(to) ? lstatSync(to) : null;
+    if (entry.isSymbolicLink()) {
+      const link = readlinkSync(from);
+      if (existing?.isSymbolicLink() && readlinkSync(to) === link) continue;
+      rmSync(to, { force: true, recursive: true });
+      symlinkSync(link, to);
+      changed++;
+    } else if (entry.isDirectory()) {
+      if (existing && !existing.isDirectory()) rmSync(to, { force: true });
+      changed += syncTree(source, target, skip, path);
+    } else if (entry.isFile()) {
+      const stat = statSync(from);
+      if (
+        existing?.isFile() &&
+        existing.size === stat.size &&
+        (Math.floor(existing.mtimeMs) === Math.floor(stat.mtimeMs) ||
+          readFileSync(from).equals(readFileSync(to)))
+      )
+        continue;
+      if (existing && !existing.isFile())
+        rmSync(to, { force: true, recursive: true });
+      copyFileSync(from, to);
+      changed++;
+    }
+  }
+  for (const entry of readdirSync(join(target, relative))) {
+    const path = relative ? `${relative}/${entry}` : entry;
+    if (wanted.has(entry) || skip(path)) continue;
+    rmSync(join(target, path), { force: true, recursive: true });
+    changed++;
+  }
+  return changed;
+}
+
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Copies the asking worktree's apps/ios into the lane's fixed checkout and
+ * returns that checkout, where the build runs.
+ */
+export function syncToLane(
+  source: string,
+  lane = currentLane,
+  dir = QUEUE_DIR,
+): string {
+  const target = laneCheckout(lane, dir);
+  const changed = syncTree(source, target);
+  console.log(
+    `Lane ${lane} checkout: ${changed} file(s) updated from ${source}.`,
+  );
+  return target;
+}
+
+/** For `bun ios:status`. */
+export function status(dir = QUEUE_DIR): string {
+  const lanes = Array.from({ length: LANE_COUNT }, (_, i) => {
+    const holder = readHolder(laneLock(i + 1, dir));
+    return `Lane ${i + 1}: ${holder ? `held by ${describe(holder)}` : 'free'}`;
+  });
+  const up = booted();
+  const outside = outsideRuns(dir);
+  const clones = spawnSync(
+    'xcrun',
+    ['simctl', '--set', 'testing', 'list', 'devices'],
+    { encoding: 'utf8' },
+  )
+    .stdout?.split('\n')
+    .filter((line) => /Clone \d+ of/.test(line)).length;
+  return [
+    ...lanes,
+    `Booted simulators: ${up.length}`,
+    ...up.map((d) => `  ${d.name} (${d.udid})`),
+    `Test clones: ${clones ?? 0}`,
+    `xcodebuild outside the queue: ${outside.length}`,
+    ...outside.map((each) => `  ${describeOutside(each.pid, each.command)}`),
+    summarizeRuns(readRuns(dir), Date.now() - 24 * 60 * 60 * 1000),
+  ].join('\n');
+}
+
+/** The lane a queue simulator belongs to, from its name. */
+export function laneOfDevice(name: string): number | null {
+  const match = name.match(/^{{APP}} queue (?:(\d+) )?/);
+  if (!match) return null;
+  return match[1] ? Number(match[1]) : 1;
+}
+
+/**
+ * For `bun ios:cleanup`: shuts down the simulators of every lane no live run
+ * holds and deletes their test clones. `--force` also shuts down every other
+ * simulator and frees every lane, for a person clearing up a stuck Mac.
+ */
+export function cleanup(force: boolean, dir = QUEUE_DIR): void {
+  const busy = new Set<number>();
+  for (let lane = 1; lane <= LANE_COUNT; lane++) {
+    const holder = readHolder(laneLock(lane, dir));
+    if (holder && holderAlive(holder) && !force) {
+      busy.add(lane);
+      console.log(
+        `Lane ${lane}: not touching its simulators, ${describe(holder)} holds it. Pass --force to stop it anyway.`,
+      );
+    }
+  }
+  const free = (name: string) => {
+    const lane = laneOfDevice(name);
+    return lane !== null && !busy.has(lane);
+  };
+  const mine = booted().filter((d) => free(d.name));
+  for (const d of mine)
+    spawnSync('xcrun', ['simctl', 'shutdown', d.udid], { stdio: 'ignore' });
+  const clones = spawnSync(
+    'xcrun',
+    ['simctl', '--set', 'testing', 'list', 'devices', '-j'],
+    { encoding: 'utf8' },
+  );
+  if (clones.status === 0 && clones.stdout)
+    for (const d of Object.values(
+      (JSON.parse(clones.stdout) as SimctlList).devices,
+    ).flat()) {
+      const of = d.name.match(/^Clone \d+ of (.*)$/)?.[1];
+      if (of && free(of))
+        spawnSync('xcrun', ['simctl', '--set', 'testing', 'delete', d.udid], {
+          stdio: 'ignore',
+        });
+    }
+  if (force) {
+    spawnSync('xcrun', ['simctl', 'shutdown', 'all'], { stdio: 'ignore' });
+    for (let lane = 1; lane <= LANE_COUNT; lane++)
+      rmSync(laneLock(lane, dir), { force: true, recursive: true });
+    console.log('Every simulator is shut down and every lane is free.');
+    return;
+  }
+  console.log(
+    `Shut down ${mine.length} of the queue's simulators; other simulators were left alone.`,
+  );
+}

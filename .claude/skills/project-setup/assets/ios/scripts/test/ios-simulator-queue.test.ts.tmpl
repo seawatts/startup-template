@@ -1,0 +1,484 @@
+// The Mac's simulator queue (apps/ios/scripts/simulator-queue.ts): every
+// command that builds or boots waits for one of two lanes, runs on that
+// lane's simulator with no test clones in the lane's own checkout, shuts the
+// simulator down after and logs how long it waited and ran.
+import { expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  keptLength,
+  leadInCut,
+  ONE_SIMULATOR,
+  TEST_END_MARK,
+  VIDEO_START_MARK,
+  videoName,
+  xcodebuild,
+} from '../../apps/ios/scripts/ios';
+import {
+  describeOutside,
+  elapsedMs,
+  hasRoom,
+  holderAlive,
+  isArchive,
+  isOutdatedRuntime,
+  isStale,
+  laneCheckout,
+  laneLock,
+  laneOfDevice,
+  lanesFor,
+  leftoverRuns,
+  MAX_LANES,
+  OUTSIDE_WAIT_MS,
+  outsideBuilds,
+  pidReused,
+  queueDeviceName,
+  type RunRecord,
+  readRuns,
+  stopRuns,
+  summarizeRuns,
+  syncTree,
+} from '../../apps/ios/scripts/simulator-queue';
+
+const ROOT = join(import.meta.dir, '../..');
+const now = Date.now();
+const holder = (pid: number, started = now) => ({
+  command: 'bun ios:test',
+  cwd: '/tmp',
+  pid,
+  started,
+});
+
+test('a lock held by a live run is kept, however long it runs', () => {
+  expect(isStale(holder(1), 0, () => true)).toBe(false);
+  // The nightly suite holds its lane for over four hours.
+  expect(isStale(holder(1, now - 5 * 3_600_000), 0, () => true)).toBe(false);
+});
+
+test('a lock whose run is gone is taken over', () => {
+  expect(isStale(holder(1), 0, () => false)).toBe(true);
+});
+
+test('a pid another process has since taken is not the holder', () => {
+  expect(elapsedMs('   05:09\n')).toBe(309_000);
+  expect(elapsedMs('02:05:09')).toBe(7_509_000);
+  expect(elapsedMs('1-02:05:09')).toBe(93_909_000);
+  expect(elapsedMs('')).toBeNull();
+  expect(pidReused(holder(1, now), now - 5000)).toBe(false);
+  expect(pidReused(holder(1, now), now + 3_600_000)).toBe(true);
+  expect(holderAlive(holder(process.pid))).toBe(true);
+  // This process began long after a lock made a day ago.
+  expect(holderAlive(holder(process.pid, now - 86_400_000))).toBe(false);
+});
+
+test("only a killed run's xcodebuild in this lane is a leftover", () => {
+  const checkout = laneCheckout(1, '/q');
+  const build = (lane: number) =>
+    `/X/bin/xcodebuild -project /q/lanes/${lane}/apps/ios/{{APP}}.xcodeproj test`;
+  const listing = [
+    `  101     1 ${build(1)}`,
+    `  102   900 ${build(1)}`,
+    `  103     1 ${build(2)}`,
+    '  104     1 /X/bin/xcodebuild -project /other/{{APP}}.xcodeproj test',
+    '  105     1 /usr/bin/tail /q/lanes/1/apps/ios/xcodebuild',
+  ].join('\n');
+  expect(leftoverRuns(listing, checkout)).toEqual([101]);
+});
+
+test('a leftover that ignores being asked to stop is killed', async () => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      "process.on('SIGTERM', () => {}); console.log('up'); setInterval(() => {}, 1000)",
+    ],
+    { stdout: 'pipe' },
+  );
+  await child.stdout.getReader().read();
+  await stopRuns([child.pid], 300);
+  await child.exited;
+  expect(child.signalCode).toBe('SIGKILL');
+});
+
+test('a lock folder without a holder is fresh for a moment, then stale', () => {
+  expect(isStale(null, 1000)).toBe(false);
+  expect(isStale(null, 60_000)).toBe(true);
+});
+
+test('the queue touches only its own simulators, by UDID', () => {
+  // Lane 1 keeps the names from before lanes, so an older worktree's
+  // one-lock queue still waits for it.
+  expect(queueDeviceName('iPhone 17')).toBe('{{APP}} queue iPhone 17');
+  expect(queueDeviceName('iPhone 17', 2)).toBe('{{APP}} queue 2 iPhone 17');
+  expect(laneOfDevice('{{APP}} queue iPhone 17')).toBe(1);
+  expect(laneOfDevice('{{APP}} queue 2 Apple Watch Series 11 (46mm)')).toBe(2);
+  expect(laneOfDevice('iPhone 17 Pro')).toBeNull();
+  expect(laneLock(1, '/q')).toBe('/q/simulator.lock');
+  expect(laneLock(2, '/q')).toBe('/q/simulator-2.lock');
+  expect(laneCheckout(2, '/q')).toBe('/q/lanes/2/apps/ios');
+  const queue = readFileSync(
+    join(ROOT, 'apps/ios/scripts/simulator-queue.ts'),
+    'utf8',
+  );
+  // `shutdown all` only in ios:cleanup --force, a person's tool.
+  const all = queue.split("'shutdown', 'all'");
+  expect(all.length).toBe(2);
+  expect(all[0]?.slice(-200)).toContain('if (force)');
+  const ios = readFileSync(join(ROOT, 'apps/ios/scripts/ios.ts'), 'utf8');
+  expect(ios).not.toContain("'booted'");
+  expect(ios).not.toMatch(
+    /simctl', '(boot|shutdown|uninstall|install|launch)', simulator/,
+  );
+});
+
+test('test runs ask for one simulator, never parallel clones', () => {
+  expect(ONE_SIMULATOR).toEqual([
+    '-parallel-testing-enabled',
+    'NO',
+    '-disable-concurrent-destination-testing',
+  ]);
+  const source = readFileSync(join(ROOT, 'apps/ios/scripts/ios.ts'), 'utf8');
+  const tests = source
+    .split('\n')
+    .filter(
+      (line) =>
+        /'(test|test-without-building|build-for-testing)'/.test(line) &&
+        !line.includes('swift'),
+    ).length;
+  const guarded = source.match(/\.\.\.ONE_SIMULATOR/g)?.length ?? 0;
+  expect(guarded).toBe(tests);
+  expect(xcodebuild(['build'])).toContain('-derivedDataPath');
+  // With no simctl (a cloud session) the destination falls back to the
+  // device name; on the Mac it is the queue's one simulator, by UDID.
+  const hasSimctl =
+    spawnSync('xcrun', ['--find', 'simctl'], { stdio: 'ignore' }).status === 0;
+  expect(xcodebuild(['build']).join(' ')).toMatch(
+    hasSimctl
+      ? /platform=iOS Simulator,id=[0-9A-F-]{36}/
+      : /platform=iOS Simulator,name=iPhone 17/,
+  );
+});
+
+test('every command that builds or boots waits in the queue', () => {
+  const source = readFileSync(join(ROOT, 'apps/ios/scripts/ios.ts'), 'utf8');
+  for (const name of [
+    'build',
+    'compile',
+    'run',
+    'test',
+    'watch',
+    "'watch-test'",
+  ]) {
+    const body = source.split(`\n  ${name}: async () => {\n`)[1] ?? '';
+    expect(body.split('\n')[0]).toContain('await enterLane(');
+  }
+  expect(source).toContain('await enterLane(usage);');
+  expect(source).toContain("await enterLane('bun ios:record');");
+  expect(source).toContain('await acquire(command, options);');
+  const release = readFileSync(join(ROOT, 'scripts/ios-release.ts'), 'utf8');
+  expect(release).toContain('await acquire(');
+});
+
+function takeScript(dir: string, lane?: number): string {
+  const script = join(dir, 'take.ts');
+  writeFileSync(
+    script,
+    `import { acquire } from ${JSON.stringify(join(ROOT, 'apps/ios/scripts/simulator-queue.ts'))};
+const lane = await acquire('fixture', { dir: ${JSON.stringify(dir)}, lane: ${lane ?? 'undefined'} });
+console.log('held lane ' + lane);`,
+  );
+  return script;
+}
+
+function take(dir: string, timeout?: number, lane?: number) {
+  return spawnSync(process.execPath, [takeScript(dir, lane)], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, {{ENV}}_IOS_LANES: '2', PATH: '/nonexistent' },
+    timeout,
+  });
+}
+
+function hold(lock: string, pid: number) {
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, 'holder.json'), JSON.stringify(holder(pid)));
+}
+
+test('a run that names its lane waits for that lane, not a free one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'simulator-queue-'));
+  hold(laneLock(2, dir), process.pid);
+  const waiting = take(dir, 2500, 2);
+  expect(waiting.stdout).toContain('Lane 2 is busy');
+  expect(waiting.stdout).not.toContain('held lane');
+  expect(existsSync(laneLock(1, dir))).toBe(false);
+  rmSync(laneLock(2, dir), { force: true, recursive: true });
+  expect(take(dir, undefined, 2).stdout).toContain('held lane 2');
+  rmSync(dir, { force: true, recursive: true });
+});
+
+test('ios:locked holds the lane {{ENV}}_IOS_LANE names and copies nothing', () => {
+  const source = readFileSync(join(ROOT, 'apps/ios/scripts/ios.ts'), 'utf8');
+  const body = source
+    .split('\n  locked: async () => {\n')[1]
+    ?.split('\n  },')[0];
+  expect(body).toContain('process.env.{{ENV}}_IOS_LANE');
+  expect(body).toContain('sync: false');
+});
+
+test('a run takes over a lane whose holder is gone, then frees it and logs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'simulator-queue-'));
+  hold(laneLock(1, dir), 2 ** 22 + 7);
+  const run = take(dir);
+  expect(run.stdout).toContain('Taking over the simulator lock of lane 1');
+  expect(run.stdout).toContain('held lane 1');
+  expect(existsSync(laneLock(1, dir))).toBe(false);
+  const [logged] = readRuns(dir);
+  expect(logged).toMatchObject({ code: 0, command: 'fixture', lane: 1 });
+  expect(logged?.source).toBe(
+    process.env.GITHUB_ACTIONS === 'true' ? 'actions' : 'thread',
+  );
+});
+
+test('a run takes the second lane while the first is busy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'simulator-queue-'));
+  hold(laneLock(1, dir), process.pid);
+  const run = take(dir);
+  expect(run.stdout).toContain('held lane 2');
+  expect(existsSync(laneLock(1, dir))).toBe(true);
+});
+
+test('a run waits while both lanes are busy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'simulator-queue-'));
+  hold(laneLock(1, dir), process.pid);
+  hold(laneLock(2, dir), process.pid);
+  const run = take(dir, 1500);
+  expect(run.stdout).toContain('waiting for a lane');
+  expect(run.stdout).not.toContain('held lane');
+});
+
+test('a Mac gets a lane per 8 GB and 3 cores, at least one, at most six', () => {
+  const gb = 1024 ** 3;
+  expect(lanesFor(16 * gb, 10)).toBe(2);
+  expect(lanesFor(32 * gb, 12)).toBe(4);
+  expect(lanesFor(64 * gb, 16)).toBe(5);
+  expect(lanesFor(128 * gb, 32)).toBe(MAX_LANES);
+  expect(lanesFor(8 * gb, 2)).toBe(1);
+});
+
+test('the run log sums up the last day', () => {
+  const at = new Date(now).toISOString();
+  const run = (waitMs: number, runMs: number, code = 0): RunRecord => ({
+    at,
+    checkout: 'fix-x',
+    code,
+    command: 'bun ios:test',
+    lane: 1,
+    runMs,
+    source: 'thread',
+    waitMs,
+  });
+  const old = {
+    ...run(0, 0),
+    at: new Date(now - 2 * 86_400_000).toISOString(),
+  };
+  const summary = summarizeRuns(
+    [old, run(0, 360_000), run(120_000, 480_000, 65), run(60_000, 420_000)],
+    now - 86_400_000,
+  );
+  expect(summary).toContain('Runs in the last day: 3 (1 failed)');
+  expect(summary).toContain('wait: median 1.0 min, p90 2.0 min');
+  expect(summary).toContain('run:  median 7.0 min, p90 8.0 min');
+});
+
+test("a lane's checkout gets only what changed and keeps its build folder", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lane-sync-'));
+  const source = join(dir, 'worktree');
+  const target = join(dir, 'lane');
+  mkdirSync(join(source, 'Sources'), { recursive: true });
+  mkdirSync(join(source, 'build', 'DerivedData'), { recursive: true });
+  mkdirSync(join(source, 'Config'), { recursive: true });
+  writeFileSync(join(source, 'project.yml'), 'name: {{APP}}');
+  writeFileSync(join(source, 'Sources', 'A.swift'), 'let a = 1');
+  writeFileSync(join(source, 'Sources', 'B.swift'), 'let b = 1');
+  writeFileSync(join(source, 'Config', 'Local.xcconfig'), 'X = 1');
+  writeFileSync(join(source, 'Config', '{{APP}}-Info.plist'), 'made');
+  writeFileSync(join(source, 'build', 'DerivedData', 'big'), 'worktree');
+  expect(syncTree(source, target)).toBe(4);
+  expect(existsSync(join(target, 'build'))).toBe(false);
+  expect(existsSync(join(target, 'Config', 'Local.xcconfig'))).toBe(true);
+  expect(existsSync(join(target, 'Config', '{{APP}}-Info.plist'))).toBe(false);
+
+  // The lane's own build and generated files survive the next sync.
+  mkdirSync(join(target, 'build'), { recursive: true });
+  writeFileSync(join(target, 'build', 'warm'), 'lane');
+  writeFileSync(join(target, 'Config', '{{APP}}-Info.plist'), 'lane made');
+  // Another worktree: same B with a newer time, a changed A, a removed file.
+  const past = new Date(now - 3_600_000);
+  utimesSync(join(target, 'Sources', 'B.swift'), past, past);
+  writeFileSync(join(source, 'Sources', 'B.swift'), 'let b = 1');
+  writeFileSync(join(source, 'Sources', 'A.swift'), 'let a = 2');
+  // A real edit lands after the lane's copy; written in the same millisecond
+  // as that copy, the same size and time would read as unchanged.
+  const later = new Date(now + 60_000);
+  utimesSync(join(source, 'Sources', 'A.swift'), later, later);
+  writeFileSync(join(target, 'Sources', 'Gone.swift'), 'old');
+  expect(syncTree(source, target)).toBe(2);
+  expect(readFileSync(join(target, 'Sources', 'A.swift'), 'utf8')).toBe(
+    'let a = 2',
+  );
+  expect(existsSync(join(target, 'Sources', 'Gone.swift'))).toBe(false);
+  // Same contents: the lane's time stays, so Xcode doesn't rebuild B.
+  expect(statSync(join(target, 'Sources', 'B.swift')).mtimeMs).toBe(
+    past.getTime(),
+  );
+  expect(readFileSync(join(target, 'build', 'warm'), 'utf8')).toBe('lane');
+  expect(
+    readFileSync(join(target, 'Config', '{{APP}}-Info.plist'), 'utf8'),
+  ).toBe('lane made');
+});
+
+test('a video is named for its test, look and device', () => {
+  expect(videoName('{{APP}}UITests/AppWalkVideoUITests/testLogging', {})).toBe(
+    'testLogging',
+  );
+  expect(
+    videoName('{{APP}}UITests/AppWalkVideoUITests/testLogging', {
+      IOS_SIMULATOR: 'iPhone SE (3rd generation)',
+      TEST_RUNNER_{{ENV}}_LOOK: 'dark',
+    }),
+  ).toBe('testLogging-dark-iphone-se-3rd-generation');
+});
+
+test('a video keeps half a second before the app opens', () => {
+  expect(leadInCut(12)).toBe(11.5);
+  expect(leadInCut(0.2)).toBe(0);
+});
+
+test('a video ends just after its test does', () => {
+  expect(keptLength(12, 92)).toBeCloseTo(80.7);
+  expect(keptLength(12, null)).toBeNull();
+  expect(
+    TEST_END_MARK.test(
+      "Test Case '-[{{APP}}UITests.OnboardingVideoUITests testNewPerson]' passed (80.1 seconds).",
+    ),
+  ).toBe(true);
+  expect(TEST_END_MARK.test("Test Case '-[A b]' started.")).toBe(false);
+});
+
+// A video walk calls print("{{ENV}}_VIDEO_START") once its app is up.
+const VIDEO_LOOK = join(ROOT, 'apps/ios/UITests/VideoLook.swift');
+test.skipIf(!existsSync(VIDEO_LOOK))('the video walks print the mark ios:record trims to', () => {
+  const look = readFileSync(VIDEO_LOOK, 'utf8');
+  expect(look).toContain(`print("${VIDEO_START_MARK}")`);
+});
+
+test('a queue simulator on an older runtime than the newest installed is outdated', () => {
+  const all = [
+    'com.apple.CoreSimulator.SimRuntime.iOS-27-0',
+    'com.apple.CoreSimulator.SimRuntime.iOS-27-3',
+    'com.apple.CoreSimulator.SimRuntime.watchOS-27-0',
+  ];
+  expect(
+    isOutdatedRuntime('com.apple.CoreSimulator.SimRuntime.iOS-27-0', all),
+  ).toBe(true);
+  expect(
+    isOutdatedRuntime('com.apple.CoreSimulator.SimRuntime.iOS-27-3', all),
+  ).toBe(false);
+  expect(
+    isOutdatedRuntime('com.apple.CoreSimulator.SimRuntime.watchOS-27-0', all),
+  ).toBe(false);
+  expect(
+    isOutdatedRuntime('com.apple.CoreSimulator.SimRuntime.iOS-26-4', [
+      'com.apple.CoreSimulator.SimRuntime.iOS-26-4',
+    ]),
+  ).toBe(false);
+});
+
+const XCODEBUILD =
+  '/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild';
+
+test('an archive or its export is told apart from a build that boots a simulator', () => {
+  expect(
+    isArchive(`${XCODEBUILD} archive -project {{APP}}.xcodeproj -scheme {{APP}}`),
+  ).toBe(true);
+  expect(
+    isArchive(
+      `${XCODEBUILD} -exportArchive -archivePath build/{{APP}}.xcarchive`,
+    ),
+  ).toBe(true);
+  expect(isArchive(`${XCODEBUILD} test -scheme {{APP}}`)).toBe(false);
+  expect(
+    isArchive(`${XCODEBUILD} build -archivePath build/{{APP}}.xcarchive`),
+  ).toBe(false);
+});
+
+test("a run waits for a build outside the queue, never for an archive or a lane's own build", () => {
+  const list = [
+    { command: 'launchd', parent: 0, pid: 1, program: '/sbin/launchd' },
+    // A lane holder and the build it started through a shell.
+    { command: 'bun ios:test', parent: 1, pid: 10, program: 'bun' },
+    { command: 'sh', parent: 10, pid: 11, program: '/bin/sh' },
+    {
+      command: `${XCODEBUILD} test`,
+      parent: 11,
+      pid: 12,
+      program: XCODEBUILD,
+    },
+    // The TestFlight agent's archive.
+    { command: 'bun ios-release.ts', parent: 1, pid: 20, program: 'bun' },
+    {
+      command: `${XCODEBUILD} archive -scheme {{APP}}`,
+      parent: 20,
+      pid: 21,
+      program: XCODEBUILD,
+    },
+    // Someone's own test run, and a process that only names xcodebuild.
+    {
+      command: `${XCODEBUILD} test -scheme {{APP}}`,
+      parent: 1,
+      pid: 30,
+      program: XCODEBUILD,
+    },
+    {
+      command: 'grep xcodebuild',
+      parent: 1,
+      pid: 31,
+      program: '/usr/bin/grep',
+    },
+  ];
+  expect(outsideBuilds(list, new Set([10]))).toEqual([30]);
+});
+
+test('waiting for an outside build holds a lane for two minutes at most', () => {
+  expect(OUTSIDE_WAIT_MS).toBeLessThanOrEqual(2 * 60 * 1000);
+});
+
+test('a run starts beside an outside build while the Mac has room', () => {
+  // This run's lane and one outside build on a six-lane Mac.
+  expect(hasRoom(1, 1, 6)).toBe(true);
+  expect(hasRoom(5, 1, 6)).toBe(true);
+  expect(hasRoom(6, 1, 6)).toBe(false);
+  expect(hasRoom(1, 1, 1)).toBe(false);
+});
+
+test('the log says what an outside build is, not its whole command line', () => {
+  expect(
+    describeOutside(
+      30,
+      `${XCODEBUILD} -project /src/other/Other.xcodeproj -scheme Other FOO=bar test`,
+    ),
+  ).toBe('pid 30: test of /src/other/Other.xcodeproj');
+  expect(describeOutside(31, `${XCODEBUILD} -version`)).toBe(
+    'pid 31: xcodebuild',
+  );
+});

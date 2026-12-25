@@ -1,0 +1,855 @@
+/**
+ * Clears what {{APP}}'s own work leaves on a Mac, so it can't fill the disk:
+ * finished worktrees, old builds, dependencies of idle worktrees, test
+ * results, simulators and runner leftovers.
+ *
+ *   bun mac:cleanup --dry-run       # only say what it would remove
+ *   bun mac:cleanup                 # remove it
+ *   bun mac:cleanup install         # run it every EVERY_DAYS days by itself
+ *   bun mac:cleanup uninstall
+ *
+ * It touches only {{APP}}'s things, each found by {{APP}}'s name or inside its
+ * checkout: never another project's builds or simulators, never a shared
+ * cache (Bun's, Homebrew's, Xcode's simulator runtimes). Everything it removes
+ * is made again by the next install, build or test. It never removes
+ * uncommitted work, a commit GitHub doesn't have, or anything a run is using.
+ *
+ * The main checkout is {{ENV}}_MAC_CHECKOUT (default ~/{{MAC_CHECKOUT}}).
+ * GitHub says which branches merged (GITHUB_TOKEN, or `gh auth token`).
+ */
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statfsSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const REPO = '{{REPO}}';
+const LABEL = '{{SLUG}}.mac-cleanup';
+/** How often the installed schedule cleans. */
+export const EVERY_DAYS = 3;
+
+/** A worktree touched this recently may belong to a running thread. */
+export const KEEP_RECENT_MS = 12 * HOUR_MS;
+/** How long each kind of leftover stays once nothing uses it. */
+export const KEEP = {
+  /** Archives Xcode keeps. App Store Connect has the uploaded build. */
+  archive: 30 * DAY_MS,
+  /** Dependencies and build output of a worktree nobody is working in. */
+  idleWorktree: 7 * DAY_MS,
+  /** A lane's build, kept warm because the next run starts from it. */
+  laneBuild: 14 * DAY_MS,
+  /** Test result bundles, the biggest files of all. */
+  results: 2 * DAY_MS,
+  /** Screenshots and test reports a person may still open. */
+  reports: 14 * DAY_MS,
+  /** Queue simulators; the queue makes them again on first use. */
+  simulator: 14 * DAY_MS,
+  /** Temporary files of a runner or a check. */
+  temporary: 2 * DAY_MS,
+  /** A worktree's own iPhone build; builds run in the lanes. */
+  worktreeBuild: DAY_MS,
+  /** Xcode's own build folder for the app, and the web build. */
+  xcodeBuild: 7 * DAY_MS,
+};
+
+/** Past these a run's leftovers are stale even when it is used every day. */
+const LANE_BUILD_BYTES = 10 * 1024 ** 3;
+const SIMULATOR_BYTES = 4 * 1024 ** 3;
+
+export type Worktree = {
+  branch: string | null;
+  head: string;
+  locked: boolean;
+  path: string;
+};
+
+/** Parses `git worktree list --porcelain`. */
+export function parseWorktrees(porcelain: string): Worktree[] {
+  return porcelain
+    .split('\n\n')
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map((block) => {
+      const lines = block.split('\n');
+      const value = (key: string) =>
+        lines
+          .find((line) => line.startsWith(`${key} `))
+          ?.slice(key.length + 1) ?? null;
+      return {
+        branch: value('branch')?.replace(/^refs\/heads\//, '') ?? null,
+        head: value('HEAD') ?? '',
+        locked: lines.some(
+          (line) => line === 'locked' || line.startsWith('locked '),
+        ),
+        path: value('worktree') ?? '',
+      };
+    });
+}
+
+export type PullState = 'open' | 'merged' | 'closed';
+export type Pull = { sha: string; state: PullState };
+
+export type Verdict =
+  | { remove: true; reason: string }
+  | { remove: false; reason: string };
+
+/** Whether a worktree may go. */
+export function judge(input: {
+  /** A program is working in it. */
+  busy?: boolean;
+  /** HEAD is already in origin/main. */
+  inMain: boolean;
+  /** Newest of the last commit and the index, epoch ms. */
+  lastTouched: number;
+  now: number;
+  pull: Pull | null;
+  tree: Worktree;
+  /** `git status --porcelain` printed anything. */
+  dirty: boolean;
+}): Verdict {
+  const { tree } = input;
+  if (tree.locked) return { reason: 'locked', remove: false };
+  if (input.busy) return { reason: 'in use', remove: false };
+  if (input.dirty) return { reason: 'has uncommitted changes', remove: false };
+  if (input.pull?.state === 'open')
+    return { reason: 'pull request open', remove: false };
+  if (input.now - input.lastTouched < KEEP_RECENT_MS)
+    return { reason: 'touched in the last 12 hours', remove: false };
+  if (input.inMain) return { reason: 'already in main', remove: true };
+  // Commits made after the pull request's last push would be lost.
+  if (input.pull && input.pull.sha !== tree.head)
+    return { reason: 'commits the pull request does not have', remove: false };
+  if (input.pull?.state === 'merged') return { reason: 'merged', remove: true };
+  if (input.pull?.state === 'closed')
+    return { reason: 'pull request closed', remove: true };
+  return { reason: 'no pull request and not in main', remove: false };
+}
+
+export function git(cwd: string, args: string[]): { ok: boolean; out: string } {
+  // Plain `git status` rewrites the index, whose age says when a worktree was
+  // last used: every run would find every worktree just touched.
+  const run = spawnSync(
+    'git',
+    ['--no-optional-locks', '-C', cwd, ...args],
+    { encoding: 'utf8' },
+  );
+  // Only the end: a changed file's line in `git status` starts with a space.
+  return { ok: run.status === 0, out: (run.stdout ?? '').trimEnd() };
+}
+
+function token(): string | null {
+  const fromEnv = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
+  if (fromEnv) return fromEnv;
+  const gh = spawnSync('gh', ['auth', 'token'], { encoding: 'utf8' });
+  return gh.status === 0 ? gh.stdout.trim() || null : null;
+}
+
+/** Every pull request's head branch and state, newest first wins. */
+async function pullStates(): Promise<Map<string, Pull> | null> {
+  const key = token();
+  if (!key) return null;
+  const states = new Map<string, Pull>();
+  for (let page = 1; page <= 30; page++) {
+    const response = await fetch(
+      `https://api.github.com/repos/${REPO}/pulls?state=all&sort=created&direction=desc&per_page=100&page=${page}`,
+      {
+        headers: {
+          accept: 'application/vnd.github+json',
+          authorization: `Bearer ${key}`,
+        },
+      },
+    );
+    if (!response.ok) {
+      console.log(`GitHub answered ${response.status}; judging by main only.`);
+      return null;
+    }
+    const pulls = (await response.json()) as {
+      head: { ref: string; sha: string };
+      merged_at: string | null;
+      state: 'open' | 'closed';
+    }[];
+    for (const pull of pulls) {
+      const state: PullState =
+        pull.state === 'open' ? 'open' : pull.merged_at ? 'merged' : 'closed';
+      // An open pull request for the branch always keeps it.
+      if (!states.has(pull.head.ref) || state === 'open')
+        states.set(pull.head.ref, { sha: pull.head.sha, state });
+    }
+    if (pulls.length < 100) break;
+  }
+  return states;
+}
+
+function mtime(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** When Xcode last built or tested in a DerivedData folder. */
+function lastBuilt(derivedData: string): number {
+  return Math.max(
+    mtime(derivedData),
+    mtime(join(derivedData, 'Logs', 'Build')),
+    mtime(join(derivedData, 'Logs', 'Test')),
+  );
+}
+
+/** Entries of `dir` older than `ageMs`, matching `match`. */
+function oldEntries(
+  dir: string,
+  ageMs: number,
+  now: number,
+  match: (name: string) => boolean = () => true,
+  age: (path: string) => number = mtime,
+): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter(match)
+    .map((name) => join(dir, name))
+    .filter((path) => now - age(path) > ageMs);
+}
+
+/**
+ * What Xcode wrote to a path, whatever it was named: `-resultBundlePath` and
+ * `-derivedDataPath` take any name.
+ */
+export function xcodeOutput(path: string): 'build' | 'results' | null {
+  if (path.endsWith('.xcresult')) return 'results';
+  if (basename(path) === 'DerivedData') return 'build';
+  if (!existsSync(path) || !statSync(path).isDirectory()) return null;
+  const inside = readdirSync(path);
+  if (!inside.some((name) => name.toLowerCase() === 'info.plist')) return null;
+  if (inside.includes('Data')) return 'results';
+  return inside.includes('Build') ? 'build' : null;
+}
+
+/** Old Xcode output in a build folder, or one folder down beside its logs. */
+function oldOutput(
+  build: string,
+  kind: 'build' | 'results',
+  ageMs: number,
+  now: number,
+): string[] {
+  const age = kind === 'build' ? lastBuilt : mtime;
+  return folders(build)
+    .flatMap((path) => (xcodeOutput(path) ? [path] : folders(path)))
+    .filter((path) => xcodeOutput(path) === kind && now - age(path) > ageMs);
+}
+
+/** When anything in a folder's top level was last written. */
+const lastWritten = (path: string) =>
+  Math.max(
+    mtime(path),
+    ...readdirSync(path).map((name) => mtime(join(path, name))),
+  );
+
+/** An upload's working folder: only the app inside says whose it is. */
+const holdsOurApp = (path: string) =>
+  (
+    spawnSync('find', [path, '-maxdepth', '4', '-name', '{{APP}}.ipa'], {
+      encoding: 'utf8',
+    }).stdout ?? ''
+  ).trim() !== '';
+
+const folders = (dir: string) =>
+  existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => join(dir, entry.name))
+    : [];
+
+export type Leftover = { path: string; what: string };
+
+/** Each workspace of a checkout, and the checkout itself. */
+const workspaces = (checkout: string) => [
+  checkout,
+  ...['apps', 'packages', 'tooling'].flatMap((group) =>
+    folders(join(checkout, group)),
+  ),
+];
+
+/** What one checkout or worktree can spare. */
+export function checkoutLeftovers(
+  checkout: string,
+  now: number,
+  /** A worktree nobody has touched for `KEEP.idleWorktree`. */
+  idle: boolean,
+  /** A program is working in it, so what a dev server reads stays. */
+  busy = false,
+): Leftover[] {
+  const found: Leftover[] = [];
+  const add = (what: string, paths: string[]) => {
+    for (const path of paths) found.push({ path, what });
+  };
+  const build = join(checkout, 'apps', 'ios', 'build');
+  add('old iPhone builds', oldOutput(build, 'build', KEEP.worktreeBuild, now));
+  add('test results', oldOutput(build, 'results', KEEP.results, now));
+  add(
+    'test results',
+    oldEntries(join(checkout, '.review-shots'), KEEP.reports, now),
+  );
+  for (const workspace of workspaces(checkout)) {
+    add(
+      'test results',
+      oldEntries(workspace, KEEP.reports, now, (name) =>
+        ['playwright-report', 'test-results'].includes(name),
+      ),
+    );
+    if (busy) continue;
+    add(
+      'old web builds',
+      oldEntries(
+        workspace,
+        KEEP.xcodeBuild,
+        now,
+        (name) => name === '.next',
+        lastWritten,
+      ),
+    );
+    add(
+      'old web builds',
+      oldEntries(join(workspace, '.turbo', 'cache'), KEEP.xcodeBuild, now),
+    );
+    if (idle)
+      add(
+        'dependencies of idle worktrees',
+        ['node_modules', '.turbo']
+          .map((name) => join(workspace, name))
+          .filter((path) => existsSync(path)),
+      );
+  }
+  return found;
+}
+
+/** The folder whose existence means a run holds the lane (simulator-queue.ts). */
+const laneLock = (queue: string, lane: string) =>
+  join(queue, lane === '1' ? 'simulator.lock' : `simulator-${lane}.lock`);
+
+/**
+ * Does `work` while holding the lane, so no run can start in the middle of it.
+ * False, with nothing done, when a run has the lane.
+ */
+export function whileHolding(
+  queue: string,
+  lane: string,
+  work: () => void,
+): boolean {
+  const lock = laneLock(queue, lane);
+  mkdirSync(queue, { recursive: true });
+  try {
+    mkdirSync(lock);
+  } catch {
+    // Held, or left by a run that died: the next run clears that one up.
+    return false;
+  }
+  try {
+    writeFileSync(
+      join(lock, 'holder.json'),
+      JSON.stringify({
+        command: 'mac:cleanup',
+        cwd: process.cwd(),
+        pid: process.pid,
+        started: Date.now(),
+      }),
+    );
+    work();
+  } finally {
+    rmSync(lock, { force: true, recursive: true });
+  }
+  return true;
+}
+
+/** Whether the process that made a lane's lock still runs. */
+function laneHeld(queue: string, lane: string): boolean {
+  const lock = laneLock(queue, lane);
+  if (!existsSync(lock)) return false;
+  try {
+    const { pid } = JSON.parse(
+      readFileSync(join(lock, 'holder.json'), 'utf8'),
+    ) as { pid: number };
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // Gone. Anything else (no holder yet, no permission) counts as held.
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
+/** What {{APP}} leaves outside its checkouts, by its own names only. */
+export function homeLeftovers(
+  home: string,
+  temporary: string,
+  now: number,
+): Leftover[] {
+  const found: Leftover[] = [];
+  const add = (what: string, paths: string[]) => {
+    for (const path of paths) found.push({ path, what });
+  };
+  const queue = join(home, 'Library/Caches/{{SLUG}}-ios');
+  for (const lane of folders(join(queue, 'lanes'))) {
+    if (laneHeld(queue, basename(lane))) continue;
+    const build = join(lane, 'apps', 'ios', 'build');
+    const derived = join(build, 'DerivedData');
+    const stale = oldEntries(
+      build,
+      KEEP.laneBuild,
+      now,
+      (name) => name === 'DerivedData',
+      lastBuilt,
+    );
+    if (stale.length === 0 && sizeOf(derived) > LANE_BUILD_BYTES)
+      stale.push(derived);
+    add('old iPhone builds', stale);
+    add(
+      'test results',
+      oldEntries(build, KEEP.results, now, (name) =>
+        name.endsWith('.xcresult'),
+      ),
+    );
+    if (stale.length === 0)
+      add(
+        'test results',
+        oldEntries(join(derived, 'Logs', 'Test'), KEEP.results, now, (name) =>
+          name.endsWith('.xcresult'),
+        ),
+      );
+  }
+  const xcode = join(home, 'Library/Developer/Xcode');
+  add(
+    'old iPhone builds',
+    oldEntries(
+      join(xcode, 'DerivedData'),
+      KEEP.xcodeBuild,
+      now,
+      // Xcode's name for a project's folder: the project and 28 letters.
+      (name) => /^{{APP}}-[a-z]{28}$/.test(name),
+      lastBuilt,
+    ),
+  );
+  for (const day of folders(join(xcode, 'Archives')))
+    add(
+      'old archives',
+      oldEntries(day, KEEP.archive, now, (name) =>
+        /^{{APP}}( .*)?\.xcarchive$/.test(name),
+      ),
+    );
+  for (const runner of folders(home).filter((path) =>
+    /^actions-runner-{{SLUG}}(-(ios|release))?(-\d+)?$/.test(basename(path)),
+  )) {
+    add('runner leftovers', [
+      ...oldEntries(join(runner, '_work', '_temp'), KEEP.temporary, now),
+      ...['', 'pages', 'blocks'].flatMap((folder) =>
+        oldEntries(join(runner, '_diag', folder), KEEP.reports, now, (name) =>
+          name.endsWith('.log'),
+        ),
+      ),
+    ]);
+    // An update leaves the version before it behind.
+    for (const kind of ['bin', 'externals']) {
+      const current = join(runner, kind);
+      if (!existsSync(current) || !lstatSync(current).isSymbolicLink())
+        continue;
+      const used = basename(readlinkSync(current));
+      add(
+        'runner leftovers',
+        oldEntries(
+          runner,
+          KEEP.temporary,
+          now,
+          (name) => name.startsWith(`${kind}.`) && name !== used,
+        ),
+      );
+    }
+  }
+  add('temporary files', [
+    ...oldEntries(temporary, KEEP.temporary, now, (name) =>
+      name.startsWith('XcodeDistPipeline.'),
+    ).filter(holdsOurApp),
+    ...oldEntries(temporary, KEEP.temporary, now, (name) =>
+      name.startsWith('{{SLUG}}-audit-'),
+    ),
+    ...oldEntries(
+      join(temporary, '{{SLUG}}-checked-trees', 'logs'),
+      KEEP.temporary,
+      now,
+    ),
+  ]);
+  return found;
+}
+
+export type Simulator = {
+  dataPathSize?: number;
+  isAvailable?: boolean;
+  lastUsedAt?: string;
+  name: string;
+  state: string;
+  udid: string;
+};
+
+/**
+ * The queue's own simulators nothing uses: shut down, and idle for two weeks
+ * or on a runtime this Mac no longer has. A test clone goes after a day.
+ */
+export function idleSimulators(
+  devices: Simulator[],
+  now: number,
+  clones = false,
+): Simulator[] {
+  return devices.filter((device) => {
+    const name = clones
+      ? device.name.match(/^Clone \d+ of (.*)$/)?.[1]
+      : device.name;
+    if (!name?.startsWith('{{APP}} queue ') || device.state !== 'Shutdown')
+      return false;
+    if (device.isAvailable === false) return true;
+    // Never used says nothing about its age, so it stays.
+    if (!device.lastUsedAt) return false;
+    const idle = now - Date.parse(device.lastUsedAt);
+    return idle > (clones ? DAY_MS : KEEP.simulator);
+  });
+}
+
+/** Queue simulators in use but grown: emptied, since each test leaves some. */
+export function grownSimulators(
+  devices: Simulator[],
+  now: number,
+): Simulator[] {
+  const idle = new Set(idleSimulators(devices, now));
+  return devices.filter(
+    (device) =>
+      device.name.startsWith('{{APP}} queue ') &&
+      device.state === 'Shutdown' &&
+      (device.dataPathSize ?? 0) > SIMULATOR_BYTES &&
+      !idle.has(device),
+  );
+}
+
+function simulators(clones: boolean): Simulator[] {
+  const listed = spawnSync(
+    'xcrun',
+    [
+      'simctl',
+      ...(clones ? ['--set', 'testing'] : []),
+      ...['list', 'devices', '-j'],
+    ],
+    { encoding: 'utf8', timeout: 60_000 },
+  );
+  if (listed.status !== 0 || !listed.stdout) return [];
+  const { devices } = JSON.parse(listed.stdout) as {
+    devices: Record<string, Simulator[]>;
+  };
+  return Object.values(devices).flat();
+}
+
+function sizeOf(path: string): number {
+  const du = spawnSync('du', ['-sk', path], { encoding: 'utf8' });
+  return Number(du.stdout?.split('\t')[0] ?? 0) * 1024;
+}
+
+const gigabytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
+/** When anybody last worked in a worktree: a commit, the index, a changed file. */
+export function lastTouched(path: string, changed: string): number {
+  const committed =
+    Number(git(path, ['log', '-1', '--format=%ct']).out) * 1000;
+  const index = git(path, [
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-path',
+    'index',
+  ]).out;
+  const files = changed
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => mtime(join(path, line.slice(3))));
+  return Math.max(committed, mtime(index), ...files);
+}
+
+/**
+ * Whether a program is working in a folder: a terminal, a dev server, a Claude
+ * session, or the TestFlight agent, whose checkout is in its launchd file.
+ * When the Mac won't say, everything counts as in use.
+ */
+export function inUse(path: string, working: string[], agents = ''): boolean {
+  return (
+    working.length === 0 ||
+    agents.includes(`${path}<`) ||
+    agents.includes(`${path}/`) ||
+    working.some((folder) => folder === path || folder.startsWith(`${path}/`))
+  );
+}
+
+function workingFolders(): string[] {
+  const run = spawnSync('lsof', ['-w', '-d', 'cwd', '-Fn'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 ** 2,
+  });
+  return (run.stdout ?? '')
+    .split('\n')
+    .filter((line) => line.startsWith('n/'))
+    .map((line) => line.slice(1));
+}
+
+/** This project's other launchd files. The cleanup's own names the main checkout. */
+function agentFiles(): string {
+  const dir = join(homedir(), 'Library/LaunchAgents');
+  if (!existsSync(dir)) return '';
+  return readdirSync(dir)
+    .filter((name) => name.startsWith('{{SLUG}}.') && name !== `${LABEL}.plist`)
+    .map((name) => readFileSync(join(dir, name), 'utf8'))
+    .join('\n');
+}
+
+const mainCheckout = () =>
+  process.env.{{ENV}}_MAC_CHECKOUT ?? join(homedir(), '{{MAC_CHECKOUT}}');
+const stampFile = () =>
+  join(homedir(), 'Library/Caches/{{SLUG}}-cleanup/last-run');
+
+async function clean(dryRun: boolean) {
+  const checkout = mainCheckout();
+  if (!existsSync(join(checkout, '.git'))) {
+    console.error(`No main checkout at ${checkout}.`);
+    process.exit(1);
+  }
+  const now = Date.now();
+  const free = () => {
+    const disk = statfsSync(homedir());
+    return disk.bavail * disk.bsize;
+  };
+  const totals = new Map<string, { bytes: number; count: number }>();
+  const count = (what: string, bytes: number) => {
+    const total = totals.get(what) ?? { bytes: 0, count: 0 };
+    totals.set(what, { bytes: total.bytes + bytes, count: total.count + 1 });
+  };
+  const verb = dryRun ? 'Would remove' : 'Removing';
+
+  // Worktrees first: a finished one takes its builds and dependencies along.
+  git(checkout, ['fetch', '--quiet', 'origin']);
+  const pulls = await pullStates();
+  const kept: Record<string, number> = {};
+  const working = workingFolders();
+  if (working.length === 0)
+    console.log('Could not see what runs, so every worktree counts as in use.');
+  const agents = agentFiles();
+  const leftovers = checkoutLeftovers(
+    checkout,
+    now,
+    false,
+    inUse(checkout, working, agents),
+  );
+  for (const tree of parseWorktrees(
+    git(checkout, ['worktree', 'list', '--porcelain']).out,
+  )) {
+    if (tree.path === checkout || !existsSync(tree.path)) continue;
+    const changed = git(tree.path, ['status', '--porcelain']);
+    const touched = lastTouched(tree.path, changed.out);
+    const busy = inUse(tree.path, working, agents);
+    const verdict = judge({
+      busy,
+      // A status git can't read counts as work to keep.
+      dirty: !changed.ok || changed.out !== '',
+      inMain: git(tree.path, [
+        'merge-base',
+        '--is-ancestor',
+        'HEAD',
+        'origin/main',
+      ]).ok,
+      lastTouched: touched,
+      now,
+      pull: tree.branch ? (pulls?.get(tree.branch) ?? null) : null,
+      tree,
+    });
+    if (verdict.remove) {
+      const bytes = sizeOf(tree.path);
+      console.log(
+        `${verb} worktree ${tree.path} (${tree.branch ?? 'detached'}, ${verdict.reason}, ${gigabytes(bytes)})`,
+      );
+      // Clean by the check above, so --force only drops ignored files
+      // (node_modules, build folders).
+      if (
+        dryRun ||
+        git(checkout, ['worktree', 'remove', '--force', tree.path]).ok
+      ) {
+        if (!dryRun && tree.branch && verdict.reason === 'merged')
+          git(checkout, ['branch', '-D', tree.branch]);
+        count('finished worktrees', bytes);
+        continue;
+      }
+      console.log('  git refused; left in place.');
+    }
+    const reason = verdict.remove ? 'git refused' : verdict.reason;
+    kept[reason] = (kept[reason] ?? 0) + 1;
+    if (tree.locked) continue;
+    leftovers.push(
+      ...checkoutLeftovers(
+        tree.path,
+        now,
+        !busy && now - touched > KEEP.idleWorktree,
+        busy,
+      ),
+    );
+  }
+  if (!dryRun) git(checkout, ['worktree', 'prune']);
+
+  leftovers.push(...homeLeftovers(homedir(), tmpdir(), now));
+  const queue = join(homedir(), 'Library/Caches/{{SLUG}}-ios');
+  const inLane = (lane: string | undefined, work: () => void) => {
+    if (dryRun || !lane) work();
+    else if (!whileHolding(queue, lane, work))
+      console.log(`Lane ${lane} is in use; left for next time.`);
+  };
+  for (const { path, what } of leftovers) {
+    const lanes = `${join(queue, 'lanes')}/`;
+    const lane = path.startsWith(lanes)
+      ? path.slice(lanes.length).split('/')[0]
+      : undefined;
+    inLane(lane, () => {
+      const bytes = sizeOf(path);
+      console.log(`${verb} ${path} (${what}, ${gigabytes(bytes)})`);
+      if (!dryRun) rmSync(path, { force: true, recursive: true });
+      count(what, bytes);
+    });
+  }
+  const removable = [false, true].flatMap((clones) => {
+    const devices = simulators(clones);
+    return [
+      ...idleSimulators(devices, now, clones).map((device) => ({
+        clones,
+        device,
+        what: 'delete',
+      })),
+      ...(clones ? [] : grownSimulators(devices, now)).map((device) => ({
+        clones,
+        device,
+        what: 'erase',
+      })),
+    ];
+  });
+  for (const { clones, device, what } of removable) {
+      const lane = device.name.match(/{{APP}} queue (?:(\d+) )?/)?.[1] ?? '1';
+      inLane(lane, () => {
+        const bytes = device.dataPathSize ?? 0;
+        console.log(
+          `${dryRun ? 'Would ' : ''}${what} simulator ${device.name} (${device.udid}, ${gigabytes(bytes)})`,
+        );
+        const set = clones ? ['--set', 'testing'] : [];
+        if (
+          !dryRun &&
+          spawnSync('xcrun', ['simctl', ...set, what, device.udid], {
+            stdio: 'ignore',
+          }).status !== 0
+        )
+          console.log('  simctl refused; left in place.');
+        else count('unused simulators', bytes);
+      });
+    }
+
+  const total = [...totals.values()].reduce((sum, { bytes }) => sum + bytes, 0);
+  console.log(`\n${dryRun ? 'Would free' : 'Freed'} ${gigabytes(total)}:`);
+  for (const [what, each] of [...totals].sort((a, b) => b[1].bytes - a[1].bytes))
+    console.log(`  ${gigabytes(each.bytes)}  ${what} (${each.count})`);
+  const reasons = Object.entries(kept)
+    .map(([reason, number]) => `${number} ${reason}`)
+    .join(', ');
+  if (reasons) console.log(`Worktrees kept: ${reasons}.`);
+  if (!pulls)
+    console.log(
+      'GitHub was not reachable, so only branches already in main were judged finished.',
+    );
+  console.log(`The disk has ${gigabytes(free())} free.`);
+  if (dryRun) return;
+  mkdirSync(dirname(stampFile()), { recursive: true });
+  writeFileSync(stampFile(), new Date(now).toISOString());
+}
+
+/** Whether the schedule's daily wake is one to clean on. */
+export function due(lastRun: number, now: number): boolean {
+  // An hour of slack, so a wake a little early isn't put off a day.
+  return now - lastRun >= EVERY_DAYS * DAY_MS - HOUR_MS;
+}
+
+const xml = (text: string) =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+
+/**
+ * launchd wakes it daily and `due` decides, because an interval of days starts
+ * over at every restart. A Mac asleep at that hour runs it on waking.
+ */
+export function launchAgent(bun: string, checkout: string, log: string) {
+  const strings = (items: string[]) =>
+    items.map((item) => `<string>${xml(item)}</string>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key><array>${strings([bun, join(checkout, 'scripts/mac-cleanup.ts'), 'scheduled'])}</array>
+  <key>WorkingDirectory</key><string>${xml(checkout)}</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>${xml(`${dirname(bun)}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`)}</string>
+  </dict>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>23</integer></dict>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>${xml(log)}</string>
+  <key>StandardErrorPath</key><string>${xml(log)}</string>
+</dict>
+</plist>
+`;
+}
+
+const agentPath = () =>
+  join(homedir(), 'Library/LaunchAgents', `${LABEL}.plist`);
+const launchctl = (...args: string[]) => spawnSync('launchctl', args);
+const domain = () => `gui/${process.getuid?.()}`;
+
+function install() {
+  const log = join(homedir(), 'Library/Logs/{{SLUG}}-cleanup.log');
+  mkdirSync(dirname(agentPath()), { recursive: true });
+  launchctl('bootout', domain(), agentPath());
+  writeFileSync(
+    agentPath(),
+    launchAgent(process.execPath, mainCheckout(), log),
+  );
+  if (launchctl('bootstrap', domain(), agentPath()).status !== 0) {
+    console.error(`launchd refused ${agentPath()}.`);
+    process.exit(1);
+  }
+  console.log(
+    `Installed. It cleans every ${EVERY_DAYS} days at 5:23 AM and writes to ${log}.`,
+  );
+}
+
+function uninstall() {
+  launchctl('bootout', domain(), agentPath());
+  rmSync(agentPath(), { force: true });
+  console.log('Removed the cleanup schedule.');
+}
+
+if (import.meta.main) {
+  const [command] = process.argv.slice(2);
+  if (command === 'install') install();
+  else if (command === 'uninstall') uninstall();
+  else if (command === 'scheduled') {
+    if (due(mtime(stampFile()), Date.now())) await clean(false);
+  } else if (command === undefined || command === '--dry-run')
+    await clean(command === '--dry-run');
+  else {
+    console.error('Usage: bun mac:cleanup [--dry-run | install | uninstall]');
+    process.exit(2);
+  }
+}

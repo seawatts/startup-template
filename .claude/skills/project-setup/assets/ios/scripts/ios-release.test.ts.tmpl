@@ -1,0 +1,177 @@
+import { describe, expect, test } from 'bun:test';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+
+import {
+  authenticationKeyFromEnv,
+  defaultBuildNumber,
+  failureLine,
+  isTeamId,
+  REGISTERED_BUNDLE_IDS,
+  releaseCommands,
+  shippingBundleIds,
+} from './ios-release';
+
+describe('ios release', () => {
+  test('archives with the given team and build number, then exports', () => {
+    const [generate, archive, exportArchive] = releaseCommands({
+      buildNumber: '202611252105',
+      team: 'ABCDE12345',
+    });
+    expect(generate).toEqual(['xcodegen', 'generate']);
+    expect(archive).toContain('DEVELOPMENT_TEAM=ABCDE12345');
+    expect(archive).toContain('CURRENT_PROJECT_VERSION=202611252105');
+    expect(archive?.at(-1)).toBe('archive');
+    expect(exportArchive).toContain('release/export-options.plist');
+  });
+
+  test('builds another version only when given one', () => {
+    const options = { buildNumber: '1', team: 'ABCDE12345' };
+    expect(releaseCommands(options).flat().join(' ')).not.toContain(
+      'MARKETING_VERSION',
+    );
+    const [, archive] = releaseCommands({
+      ...options,
+      marketingVersion: '1.3',
+    });
+    expect(archive).toContain('MARKETING_VERSION=1.3');
+  });
+
+  test("keeps xcodebuild's own reason for a failure", () => {
+    const refused =
+      "error: exportArchive Invalid Pre-Release Train. The train version '1.1' is closed for new build submissions";
+    expect(failureLine(`Exporting\n${refused}\n\n** EXPORT FAILED **\n`)).toBe(
+      refused,
+    );
+    expect(failureLine('** ARCHIVE FAILED **')).toBe('** ARCHIVE FAILED **');
+    expect(failureLine('')).toBe('no reason given');
+  });
+
+  test('never uploads unless asked', () => {
+    const all = releaseCommands({ buildNumber: '1', team: 'ABCDE12345' })
+      .flat()
+      .join(' ');
+    expect(all).not.toMatch(/altool|upload|notarytool|-destination upload/i);
+  });
+
+  test('--upload exports with the upload options and nothing else changes', () => {
+    const [, , exportArchive] = releaseCommands({
+      buildNumber: '1',
+      team: 'ABCDE12345',
+      upload: true,
+    });
+    expect(exportArchive).toContain('release/export-options-upload.plist');
+    const plist = readFileSync(
+      'apps/ios/release/export-options-upload.plist',
+      'utf8',
+    );
+    expect(plist).toMatch(/<key>destination<\/key>\s*<string>upload<\/string>/);
+    expect(plist).toMatch(
+      /<key>method<\/key>\s*<string>app-store-connect<\/string>/,
+    );
+  });
+
+  test('rejects a missing or malformed team id', () => {
+    expect(isTeamId('')).toBe(false);
+    expect(isTeamId('abcde12345')).toBe(false);
+    expect(() => releaseCommands({ buildNumber: '1', team: '' })).toThrow();
+  });
+
+  test('rejects a build number that is not digits', () => {
+    expect(() =>
+      releaseCommands({ buildNumber: '1.0', team: 'ABCDE12345' }),
+    ).toThrow();
+  });
+
+  test('default build number is a UTC timestamp', () => {
+    expect(defaultBuildNumber(new Date('2026-11-25T21:05:09Z'))).toBe(
+      '202611252105',
+    );
+  });
+
+  test('export options write an .ipa and never upload', () => {
+    const plist = readFileSync('apps/ios/release/export-options.plist', 'utf8');
+    expect(plist).toMatch(/<key>destination<\/key>\s*<string>export<\/string>/);
+    expect(plist).toMatch(
+      /<key>method<\/key>\s*<string>app-store-connect<\/string>/,
+    );
+    expect(plist).toMatch(/<key>teamID<\/key>\s*<string>{{APPLE_TEAM}}<\/string>/);
+  });
+
+  test("signs in with Xcode's account when no App Store Connect key is set", () => {
+    expect(authenticationKeyFromEnv({})).toBeUndefined();
+    const all = releaseCommands({ buildNumber: '1', team: 'ABCDE12345' })
+      .flat()
+      .join(' ');
+    expect(all).not.toContain('-authenticationKey');
+  });
+
+  test('archives and exports with the App Store Connect key, kept private and removed after', () => {
+    const signIn = authenticationKeyFromEnv({
+      APP_STORE_CONNECT_ISSUER_ID: 'issuer-fixture',
+      APP_STORE_CONNECT_KEY_ID: 'KEYFIXTURE',
+      // Escaped newlines, as some stores keep a .p8 on one line.
+      APP_STORE_CONNECT_PRIVATE_KEY: 'first-line\\nsecond-line',
+    });
+    if (!signIn) throw new Error('expected a key');
+    const { key, remove } = signIn;
+    expect(key.path).toEndWith('AuthKey_KEYFIXTURE.p8');
+    expect(statSync(key.path).mode & 0o777).toBe(0o600);
+    expect(readFileSync(key.path, 'utf8')).toBe('first-line\nsecond-line\n');
+    const [, archive, exportArchive] = releaseCommands({
+      authenticationKey: key,
+      buildNumber: '1',
+      team: 'ABCDE12345',
+      upload: true,
+    });
+    for (const command of [archive, exportArchive]) {
+      expect(command).toContain('-authenticationKeyPath');
+      expect(command).toContain(key.path);
+      expect(command).toContain('KEYFIXTURE');
+      expect(command).toContain('issuer-fixture');
+    }
+    remove();
+    expect(existsSync(key.path)).toBe(false);
+  });
+});
+
+describe('registered bundle ids', () => {
+  test('every shipping target in project.yml has a registered App ID', () => {
+    const ids = shippingBundleIds(readFileSync('apps/ios/project.yml', 'utf8'));
+    expect(ids).toContain('{{BUNDLE_ID}}');
+    // A new app or extension needs its App ID registered in the Apple
+    // Developer team (with its App Group) before merge, or every TestFlight
+    // archive fails to sign. Register it, then add it to REGISTERED_BUNDLE_IDS.
+    expect(ids.filter((id) => !REGISTERED_BUNDLE_IDS.includes(id))).toEqual([]);
+  });
+
+  test('reads only apps and extensions, not test bundles', () => {
+    const yml = [
+      'targets:',
+      '  App:',
+      '    type: application',
+      '    settings:',
+      '      base:',
+      '        PRODUCT_BUNDLE_IDENTIFIER: com.example.app',
+      '  AppTests:',
+      '    type: bundle.unit-test',
+      '    settings:',
+      '      base:',
+      '        PRODUCT_BUNDLE_IDENTIFIER: com.example.app.tests',
+      '  Ext:',
+      '    type: app-extension',
+      '    settings:',
+      '      base:',
+      '        PRODUCT_BUNDLE_IDENTIFIER: com.example.app.ext',
+      '  Stickers:',
+      '    type: app-extension.messages',
+      '    settings:',
+      '      base:',
+      '        PRODUCT_BUNDLE_IDENTIFIER: com.example.app.messages',
+    ].join('\n');
+    expect(shippingBundleIds(yml)).toEqual([
+      'com.example.app',
+      'com.example.app.ext',
+      'com.example.app.messages',
+    ]);
+  });
+});

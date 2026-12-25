@@ -1,0 +1,84 @@
+/**
+ * Reads the nightly iPhone suite's logs (.github/workflows/ios-nightly.yml).
+ * Each failed test runs once more, since the simulator drops about one tap
+ * in a few hundred: one that fails twice fails the night, and one that
+ * passes the second time is listed as shaky, so it is never lost.
+ *
+ *   bun scripts/ios-nightly-results.ts failed shard-1/suite.log …
+ *   bun scripts/ios-nightly-results.ts shaky shard-1/suite.log …
+ *   bun scripts/ios-nightly-results.ts report shard-1/suite.log …
+ *
+ * `report` is Markdown for the nightly issue: each failed test with the
+ * assertion it failed on, so whoever picks it up starts from the cause.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+
+export function nightlyResults(log: string): {
+  failed: string[];
+  shaky: string[];
+} {
+  const outcomes = new Map<string, string[]>();
+  for (const [, name = '', outcome = ''] of log.matchAll(
+    /test case '([^']+)' (passed|failed)\b/gi,
+  )) {
+    outcomes.set(name, [...(outcomes.get(name) ?? []), outcome]);
+  }
+  const failed: string[] = [];
+  const shaky: string[] = [];
+  for (const [name, runs] of outcomes) {
+    if (!runs.includes('failed')) continue;
+    (runs.at(-1) === 'failed' ? failed : shaky).push(name);
+  }
+  return { failed: failed.sort(), shaky: shaky.sort() };
+}
+
+/** Longest assertion the report quotes, in lines. */
+const REASON_LINES = 6;
+
+/** What a test's last failure said, from its first `error:` line on. */
+export function failureReason(log: string, name: string): string {
+  const lines = log.split(/\r?\n/);
+  const start = lines.findLastIndex((line) => line.includes(`error: ${name}`));
+  if (start < 0) return '';
+  const [place = '', message = ''] = (lines[start] ?? '').split(
+    `error: ${name} : `,
+  );
+  const reason = [place.replace(/^.*?(?=apps\/ios\/)/, '') + message];
+  for (const line of lines.slice(start + 1)) {
+    // The next step, test or failure ends an assertion's own lines.
+    if (reason.length >= REASON_LINES) break;
+    if (!line.trim() || /^\s*t =|test case '|error: /i.test(line)) break;
+    reason.push(line.trimEnd());
+  }
+  return reason.join('\n');
+}
+
+export function failureReport(log: string): string {
+  return nightlyResults(log)
+    .failed.map((name) => {
+      const reason = failureReason(log, name);
+      return [
+        `- \`${name}\``,
+        ...(reason
+          ? ['', ...['```', ...reason.split('\n'), '```'].map((l) => `  ${l}`)]
+          : []),
+      ].join('\n');
+    })
+    .join('\n');
+}
+
+if (import.meta.main) {
+  const [kind, ...logs] = process.argv.slice(2);
+  if (kind !== 'failed' && kind !== 'shaky' && kind !== 'report') {
+    console.error(
+      'usage: bun scripts/ios-nightly-results.ts failed|shaky|report …',
+    );
+    process.exit(1);
+  }
+  const log = logs
+    .filter((path) => existsSync(path))
+    .map((path) => readFileSync(path, 'utf8'))
+    .join('\n');
+  if (kind === 'report') console.log(failureReport(log));
+  else for (const name of nightlyResults(log)[kind]) console.log(name);
+}

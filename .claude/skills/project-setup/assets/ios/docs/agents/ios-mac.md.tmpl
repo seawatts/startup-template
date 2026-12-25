@@ -1,0 +1,68 @@
+# The iPhone app and the Mac
+
+{{OWNER}}'s Mac is shared by every thread. Threads that each boot their own simulator fill it until nothing runs, so the Mac does only what needs it, through one queue.
+
+## What runs where
+
+| Work | Where | Command |
+| --- | --- | --- |
+| Logic: models, rules, sync, in the Swift package `Packages/{{APP}}Kit` | the cloud (Linux Swift) or the Mac | `bun ios:kit` |
+| Does the app compile? | the Mac, boots nothing | `bun ios:compile` |
+| Unit tests, UI tests, screenshots, watch tests | the Mac, through the queue | `bun ios:test`, `bun ios:figures`, `bun ios:record`, `bun ios:watch-test` |
+| Archives and TestFlight | the Mac, by itself | [TestFlight](#testflight) |
+
+Put logic in the package (Foundation only, no SwiftUI or UIKit). It is tested in seconds, in the cloud, and leaves the Mac for what needs a screen. In a cloud environment, install Swift for Linux from [swift.org](https://www.swift.org/install/linux/) in the setup script.
+
+## The queue
+
+- Every `bun ios:*` command that builds or boots waits for a free lane (`apps/ios/scripts/simulator-queue.ts`). The Mac gets a lane per 8 GB of memory and 3 cores, up to six. `{{ENV}}_IOS_LANES` overrides it.
+- Each lane has its own simulator (`{{APP}} queue …`) and its own checkout under `~/Library/Caches/{{SLUG}}-ios/lanes/`. A run copies only the files that differ into it, so the build stays warm whichever worktree asked.
+- When a run ends, only its lane's simulators shut down. The queue never touches a simulator it didn't make.
+- Never call `xcodebuild` or `xcrun simctl` directly. Pass arguments through (`bun ios:test -only-testing:{{APP}}UITests/HomeTests`), and put anything else in the queue with `bun ios:locked -- <command>`.
+- `bun ios:status` shows who holds each lane and the last day's waiting and run times. `bun ios:cleanup` shuts down what no run holds. Its `--force` stops everything and is a person's tool, never a thread's.
+
+## Working on a screen
+
+1. Compile early: push the first version that should build and run `bun ios:compile` while you write the tests.
+2. Take review pictures from a render test (a unit test that draws the screen in a window and writes light and dark PNGs), not from a UI test tour. It is several times faster. Keep UI tests for taps, typing and navigation.
+3. Run one class at a time with `-only-testing`. The change goes to the Mac twice: once while you work, once before merging. At most three threads use the Mac at once.
+{{#IOS_RUNNER}}
+
+## From a thread: the Mac's own GitHub runner
+
+The Mac runs one self-hosted runner per lane, labelled `{{SLUG}}-ios` (`bun ios:runner install`, `status`). A thread tests on it without a session on the Mac:
+
+1. Push the branch, then start the workflow:
+
+   ```
+   gh workflow run ios-ui.yml --ref main -f ref=<branch> -f only_testing={{APP}}UITests/<Class>
+   ```
+
+   `-f compile=true` only compiles. Put every class in one run, separated by commas: one run builds once.
+2. Read the job's log. A build that fails lists its errors at the end.
+3. See its pictures with `bun scripts/ios-ui-pictures.ts get <run id> <folder>`. They travel in the job's log as contact sheets, so nothing uses GitHub's artifact storage. The full sizes stay in the Mac checkout's `.review-shots/ios-ui-<run id>/`.
+
+These runners are only for a private repository. On a public one, a stranger's pull request could run code on the Mac.
+
+Every night `ios-nightly.yml` runs the whole suite on `main`, split over the lanes by how long each class took (`scripts/ios-nightly-shards.ts`). A test that fails runs once more. A failed night opens one issue and the next good night closes it. `bun scripts/flaky-tests.ts` lists what keeps coming back.
+{{/IOS_RUNNER}}
+
+## Getting screenshots to the thread
+
+`bun ios:shots <topic> apps/ios/build/shots` copies captures into the main checkout's `.review-shots/<topic>/`, which Git ignores. Read them from there. Never push pictures to a branch.
+
+## TestFlight
+
+A launchd agent on the Mac uploads `main` to internal TestFlight by itself (`scripts/ios-testflight-mac.ts`, installed with `bun ios:testflight install` from a separate clone at `~/{{MAC_CHECKOUT}}-release`).
+
+- It looks every ten minutes{{#IOS_RUNNER}}, and the release workflow wakes it as soon as an iPhone change merges{{/IOS_RUNNER}}. A push with no iPhone change uploads nothing.
+- It runs as an Interactive process. As a background one, macOS slowed the same archive from about 4 minutes to as many as 25.
+- Each build gets a "What to Test" note written from what merged since the last one.
+- Once Apple approves a version it takes no more builds of it. The agent sees that and says to raise `MARKETING_VERSION` in `apps/ios/Config/Base.xcconfig`.
+- `bun scripts/testflight-lag.ts 0.5` fails when an iPhone change has waited more than half an hour. The agent's log is `~/Library/Logs/{{SLUG}}-testflight.log`.
+- Xcode Cloud's nightly build (`apps/ios/ci_scripts/`) is the backup for a night the Mac is off. It skips itself when the Mac already uploaded.
+- External testers and the App Store are always a person's step.
+
+## Keeping the Mac clean
+
+`bun mac:cleanup` removes only {{APP}}'s leftovers: worktrees whose pull request merged or closed, dependencies of worktrees idle for a week, old builds, test results, archives, idle queue simulators and runner files. It never removes uncommitted work, a commit GitHub doesn't have, a lane in use, a worktree a program is working in, or another project's files. `bun mac:cleanup install` runs it every three days; `--dry-run` says what it would remove, and `~/Library/Logs/{{SLUG}}-cleanup.log` says what it did.
