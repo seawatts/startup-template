@@ -2,7 +2,9 @@ import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import react from '@vitejs/plugin-react';
+import { nitro } from 'nitro/vite';
 import { defineConfig } from 'vite';
+import { workflow } from 'workflow/vite';
 
 // Comparison build: the same page components as apps/web-app, served by
 // TanStack Start. `~` points at the Next app's source so both apps run the
@@ -17,8 +19,11 @@ const publicEnv = Object.fromEntries(
 );
 
 export default defineConfig({
-  define: {
-    'process.env': JSON.stringify({ CI: '1', ...publicEnv }),
+  // Only the browser: the server reads its real environment.
+  environments: {
+    client: {
+      define: { 'process.env': JSON.stringify({ CI: '1', ...publicEnv }) },
+    },
   },
   plugins: [
     tailwindcss(),
@@ -34,8 +39,31 @@ export default defineConfig({
       },
     }),
     react(),
+    // One server for pages and the API: a Vercel function on Vercel, a Bun
+    // server anywhere else.
+    nitro({
+      handlers: [
+        { handler: './src/server/api.ts', route: '/api/**' },
+        { handler: './src/server/api.ts', route: '/s/**' },
+        {
+          handler: './src/server/api.ts',
+          route: '/.well-known/oauth-authorization-server',
+        },
+        {
+          handler: './src/server/api.ts',
+          route: '/.well-known/oauth-protected-resource/**',
+        },
+      ],
+      plugins: ['./src/server/workflows.ts'],
+      preset: process.env.VERCEL ? 'vercel' : 'bun',
+      // The same public files (logo, images, favicons) as the Next app.
+      publicAssets: [
+        { dir: path.resolve(import.meta.dirname, '../web-app/public') },
+      ],
+      vercel: { functions: { runtime: 'bun1.x' } },
+    }),
+    workflow(),
   ],
-  // The same public files (logo, images, favicons) as the Next app.
   publicDir: path.resolve(import.meta.dirname, '../web-app/public'),
   resolve: {
     alias: [

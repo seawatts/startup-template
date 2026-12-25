@@ -11,9 +11,9 @@ export const Route = createFileRoute('/app')({
     const session = await readAppSession();
     if (!session.signedIn)
       throw redirect({
-        href: `/sign-in?callbackUrl=${encodeURIComponent(location.pathname)}`,
+        href: `/sign-in?callbackUrl=${encodeURIComponent(location.href)}`,
       });
-    return { sidebarOpen: session.sidebarOpen };
+    return session;
   },
   component: AppLayout,
 });

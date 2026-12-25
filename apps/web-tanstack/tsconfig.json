@@ -16,5 +16,5 @@
     "target": "ES2023",
     "types": ["vite/client", "bun"]
   },
-  "include": ["src", "vite.config.ts", "server.ts"]
+  "include": ["src", "vite.config.ts"]
 }

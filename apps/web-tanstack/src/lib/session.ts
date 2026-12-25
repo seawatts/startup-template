@@ -1,25 +1,22 @@
 import { createServerFn } from '@tanstack/react-start';
-import { getRequestHeader } from '@tanstack/react-start/server';
+import { getRequest } from '@tanstack/react-start/server';
 
-const apiUrl = () =>
-  globalThis.process?.env?.API_URL ?? 'http://localhost:3001';
-
-// The signed-in check in front of /app, like the Next app's proxy: a
-// request with no session cookie goes to sign-in without a lookup; one with
-// a cookie asks the API server who it is. Also reads the sidebar cookie the
-// Next layout reads.
+// Who is asking, for routing only (the Next app's proxy and the onboarding
+// pages read the same). Pages read their data through oRPC.
 export const readAppSession = createServerFn({ method: 'GET' }).handler(
   async () => {
-    const cookie = getRequestHeader('cookie') ?? '';
+    const { headers } = getRequest();
+    const cookie = headers.get('cookie') ?? '';
     const sidebarOpen = /(?:^|;\s*)sidebar_state=true/.test(cookie);
+    // No session cookie means no session; skip the lookup.
     if (!/better-auth\.session_token=/.test(cookie))
-      return { sidebarOpen, signedIn: false };
-    const response = await fetch(`${apiUrl()}/api/auth/get-session`, {
-      headers: { cookie },
-    });
-    const session = response.ok
-      ? ((await response.json()) as { user?: unknown } | null)
-      : null;
-    return { sidebarOpen, signedIn: !!session?.user };
+      return { hasOrganization: false, sidebarOpen, signedIn: false };
+    const { readSession } = await import('@seawatts/auth/session-reader');
+    const session = await readSession(headers).catch(() => null);
+    return {
+      hasOrganization: !!session?.session?.activeOrganizationId,
+      sidebarOpen,
+      signedIn: !!session?.user,
+    };
   },
 );
