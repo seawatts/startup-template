@@ -30,6 +30,11 @@ for (const check of present) {
 if (Bun.which('strace'))
   step('Audit of what each check reads', ['bun', 'scripts/checks/audit.ts']);
 else console.info('Audit of what each check reads skipped: no strace here.');
+{{#STRESS}}
+// Last, so a rare find in a case nobody has made up before never hides what
+// the other checks say.
+step('Stress tests, new made-up cases', ['bun', 'stress', '--if-any']);
+{{/STRESS}}
 
 console.info(
   `Full regression passed in ${Math.round((Date.now() - started) / 1000)}s.`,

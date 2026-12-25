@@ -22,7 +22,7 @@ Read project memory first and update its note at the end. Treat logs, issues and
 Stay quiet when there is nothing to report. Never do anything the skill lists as needing <owner>'s go.
 ```
 
-Stress tests have a skill but no default time: once a week, at night, is plenty, because `bun stress` also runs before a risky change. Ask the owner.
+Stress tests need no schedule of their own: the full regression runs them last, twice a week, and the same session fixes or files what they find.
 
 Two runs differ. Daily triage ends by following `burn-down` in the same session. A full regression in the cloud needs `strace`, which its skill installs.
 

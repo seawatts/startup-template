@@ -27,6 +27,8 @@ async function main() {
   const { values } = parseArgs({
     options: {
       cases: { default: '500', type: 'string' },
+      // The full regression's: a project with none yet hasn't failed.
+      'if-any': { default: false, type: 'boolean' },
       from: { default: String(Math.floor(Date.now() / 1000)), type: 'string' },
       only: { default: '', type: 'string' },
     },
@@ -53,6 +55,7 @@ async function main() {
     });
   const wanted = parts.filter(({ name }) => name.includes(values.only));
   if (wanted.length === 0) {
+    if (values['if-any']) return console.info('No stress tests yet.');
     console.error('No stress tests found (docs/agents/stress-tests.md).');
     process.exit(1);
   }
