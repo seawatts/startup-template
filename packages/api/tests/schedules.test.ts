@@ -5,7 +5,7 @@ import { takeUndeliveredEvents } from '../src/events/publish';
 const url = process.env.TEST_POSTGRES_URL;
 
 describe.skipIf(!url)('schedules, with a database', () => {
-  process.env.POSTGRES_URL = url;
+  if (url) process.env.POSTGRES_URL = url;
   process.env.CI ??= 'true';
   const loaded = Promise.all([
     import('@seawatts/db/auth-client'),

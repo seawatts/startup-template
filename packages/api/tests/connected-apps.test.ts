@@ -17,7 +17,7 @@ const form = (path: string, body: Record<string, string>) =>
   });
 
 describe.skipIf(!url)('connected apps, with a database', () => {
-  process.env.POSTGRES_URL = url;
+  if (url) process.env.POSTGRES_URL = url;
   process.env.CI ??= 'true';
   process.env.BETTER_AUTH_SECRET ??= 'connected-apps-test-secret-0123456789';
   process.env.APP_URL = issuer;

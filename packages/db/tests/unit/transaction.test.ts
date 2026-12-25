@@ -10,7 +10,7 @@ const url = process.env.TEST_POSTGRES_URL;
 const roundTrip = 60;
 
 describe.skipIf(!url)('inTransaction', () => {
-  process.env.POSTGRES_URL = url;
+  if (url) process.env.POSTGRES_URL = url;
   const loaded = Promise.all([
     import('../../src/client'),
     import('../../src/transaction'),

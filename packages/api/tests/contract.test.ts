@@ -7,7 +7,7 @@ import { operations } from '@seawatts/api-contracts/operations';
 const url = process.env.TEST_POSTGRES_URL;
 
 describe.skipIf(!url)('the public contract, with a database', () => {
-  process.env.POSTGRES_URL = url;
+  if (url) process.env.POSTGRES_URL = url;
   process.env.CI ??= 'true';
   const loaded = Promise.all([
     import('@seawatts/db/auth-client').then(({ authDb }) => authDb),

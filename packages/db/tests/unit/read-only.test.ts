@@ -62,7 +62,7 @@ describe('takesAdvisoryLock', () => {
 const url = process.env.TEST_POSTGRES_URL;
 
 describe.skipIf(!url)('readingOnly', () => {
-  process.env.POSTGRES_URL = url;
+  if (url) process.env.POSTGRES_URL = url;
   // A guarded connection of its own, built the way client.ts builds the
   // shared one, so another test file closing that one does not matter here.
   const loaded = Promise.all([
