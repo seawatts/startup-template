@@ -1,15 +1,16 @@
 # TanStack Start comparison app
 
-A measurement, not a second product app. It serves two pages of `apps/web-app` with TanStack Start on Bun, so they can be timed against Next.js on the same API and database:
+A trial, not a second product app. One TanStack Start server answers the pages, the whole API (`apps/server`'s `createApp`) and the workflows. Nitro builds it for Vercel (functions on the Bun runtime) or as one Bun server for anywhere else. It serves:
 
 - `/`: the marketing home page, built ahead as HTML.
-- `/app/links`: the signed-in Links page, rendered per request, reading through oRPC from the browser.
+- `/sign-in`, `/sign-up` and `/app/onboarding`.
+- `/app/links` and `/app/dashboard`: signed-in pages, rendered per request, reading through oRPC from the browser.
 
 The page components are not copied. `~` points at `apps/web-app/src`, and the Next imports they use (`next/link`, `next/image`, `next/navigation`, `next/web-vitals`, `~/env`) resolve to small adapters in `src/lib/next-compat`. A real move would rewrite those imports instead.
 
 ## Results (2026-12-25, 4-core cloud container, local Postgres)
 
-Measured while the API still ran inside the Next app; this app now talks to the standalone Bun API server in `apps/server`, so it runs with no Next.js at all.
+Measured with the two pages alone, before this app served the API, sign-in and workflows. With all of that included, the build takes 13 to 14 s.
 
 Builds and dev servers, from cold:
 
@@ -53,19 +54,27 @@ Notes:
 - PostHog is left out of the timing in both apps. Both ship its library in the main bundle: roughly 110 to 120 kB gzipped, about a quarter of the JavaScript, so loading it later is a win in either framework.
 - Tailwind's `@source '../../../apps/**'` in `packages/ui` did not reach the route-group folders through the Vite plugin, so `src/styles.css` names the source folder itself.
 
+## On Vercel
+
+The home page on a separate Vercel deployment against the template's hosted Next.js site, on the same emulated phone (median of 6 first visits, PostHog left out):
+
+| | Next.js 16.4 | TanStack Start |
+| --- | --- | --- |
+| First content on screen | 892 ms | 772 ms |
+| Largest content on screen | 3,440 ms | 2,884 ms |
+| Download | 828 kB | 855 kB |
+
+The gap is much smaller than on the local server, so the large phone difference above does not carry over to a real deployment.
+
 ## Running it
 
 ```sh
 bun db:local --admin <local postgres url>        # roles, migrations, URLs
 . ./.env.database.local
-# the standalone Bun API server on :3001, trusting this app's origin
-APP_URL=http://localhost:3200 bun run --cwd apps/server dev
 # build and start the Next app on :3100
 cd apps/web-app && bun run build && bun --bun next start -p 3100
-# build and start this app on :3200 (proxies /api to API_URL, default :3001)
-cd apps/web-tanstack && bun run build && bun run start
+# build and start this app, API included, on :3200
+cd apps/web-tanstack && bun run build && PORT=3200 APP_URL=http://localhost:3200 bun run start
 # a signed-in person with five links, then the timing
-COMPARE_COOKIE=$(bun apps/web-tanstack/scripts/person.ts) bun apps/web-tanstack/scripts/compare.ts
+COMPARE_COOKIE=$(API_URL=http://localhost:3200 bun apps/web-tanstack/scripts/person.ts) bun apps/web-tanstack/scripts/compare.ts
 ```
-
-`VITE_API_URL` points the browser at a separate API server once the API moves to its own Bun server; empty means the same origin.
