@@ -4,7 +4,7 @@ import {
   recordWebhook,
   routineSampleRate,
   webhookOutcome,
-} from './webhook-received';
+} from '../src/http/webhook-received';
 
 test('outcome follows the status we answered', () => {
   expect(webhookOutcome(200, 'handled')).toBe('handled');

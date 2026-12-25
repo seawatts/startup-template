@@ -12,8 +12,8 @@ import type { DomainEvent, DomainEvents, EventName } from './catalog';
 
 type Deliver = (event: DomainEvent) => Promise<void>;
 
-// The app hands events to its workflow (apps/web-app/src/server/
-// event-delivery.ts, registered in instrumentation.ts). Kept on globalThis
+// The host hands events to its workflow (workflows/deliver.ts, wired by
+// workflows/wire.ts from the web app's instrumentation or the API server). Kept on globalThis
 // because the bundler may load this module once per route.
 const slot = globalThis as typeof globalThis & {
   __deliverDomainEvent?: Deliver;

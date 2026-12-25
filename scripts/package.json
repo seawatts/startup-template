@@ -1,10 +1,7 @@
 {
   "dependencies": {
     "@clack/prompts": "1.1.0",
-    "@seawatts/ai": "workspace:*",
-    "ai": "7.0.109",
-    "picocolors": "1.1.1",
-    "zod": "catalog:"
+    "@seawatts/api-contracts": "workspace:*"
   },
   "devDependencies": {
     "@seawatts/tsconfig": "workspace:*",

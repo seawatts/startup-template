@@ -1,0 +1,10 @@
+**/node_modules
+**/.next
+**/.turbo
+**/.well-known
+**/.workflow-data
+**/dist
+.git
+.env*
+**/.env*
+apps/ios

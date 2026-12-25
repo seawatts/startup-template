@@ -18,6 +18,8 @@ pre-push:
       run: bun typecheck
     bun-version:
       run: bun test scripts/test/bun-version.test.ts
+    sdk-check:
+      run: bun sdk:check
     data-through-api:
       run: bun test scripts/test/data-through-api.test.ts
     infisical:

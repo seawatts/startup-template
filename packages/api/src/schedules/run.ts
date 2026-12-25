@@ -24,7 +24,7 @@ import { type StartSchedule, scheduleStarter } from './start';
 // event; its handler calls `syncSchedules`, which writes the schedule and
 // starts its chain of workflow runs. A run sleeps until the date, a week at
 // most, then continues on the newest release
-// (apps/web-app/src/workflows/schedules.ts). docs/agents/events.md.
+// (workflows/schedules.ts). docs/agents/events.md.
 
 type Kind = {
   /** How soon to wake again when the subject is still due after its run. */

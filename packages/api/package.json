@@ -4,6 +4,7 @@
     "@orpc/server": "catalog:",
     "@orpc/tanstack-query": "catalog:",
     "@seawatts/analytics": "workspace:*",
+    "@seawatts/api-contracts": "workspace:*",
     "@seawatts/auth": "workspace:*",
     "@seawatts/db": "workspace:*",
     "@seawatts/id": "workspace:*",
@@ -15,6 +16,8 @@
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "stripe": "catalog:",
+    "workflow": "5.5.0",
     "zod": "catalog:"
   },
   "devDependencies": {

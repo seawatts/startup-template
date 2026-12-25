@@ -1,4 +1,4 @@
-import type { DescribedOperation } from './operation-runtime';
+import type { DescribedOperation } from '@seawatts/api-contracts/describe';
 
 // A Model Context Protocol server over plain HTTP: every catalog operation
 // is a tool. Stateless JSON-RPC, one JSON answer per POST, no session and no

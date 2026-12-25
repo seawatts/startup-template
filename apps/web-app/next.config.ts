@@ -1,7 +1,8 @@
 import baseConfig from '@seawatts/next-config/base';
 import { withWorkflow } from 'workflow/next';
 
-// Compiles the `'use workflow'` and `'use step'` functions in src/workflows
+// Compiles the `'use workflow'` and `'use step'` functions this app reaches
+// (packages/api src/workflows, through instrumentation.ts)
 // and serves the routes the workflow queue calls (docs/agents/events.md).
 export default withWorkflow({
   ...baseConfig,
@@ -14,6 +15,22 @@ export default withWorkflow({
       '../../node_modules/@vercel/oidc/node_modules/jose/dist/browser/**/*',
     ],
   },
-  // Short links are shared as /s/<code>; the route handler lives under /api.
-  rewrites: async () => [{ destination: '/api/s/:code', source: '/s/:code' }],
+  // With API_URL set, the API server (apps/server) answers every /api path
+  // and short link, and this app serves only pages; the browser still talks
+  // to one address, so cookies and the Origin check work as before. Without
+  // it, this app's own route files answer (docs/agents/server.md).
+  rewrites: async () => {
+    const api = process.env.API_URL?.replace(/\/$/, '');
+    if (api)
+      return {
+        afterFiles: [],
+        beforeFiles: [
+          { destination: `${api}/api/:path*`, source: '/api/:path*' },
+          { destination: `${api}/s/:code`, source: '/s/:code' },
+        ],
+        fallback: [],
+      };
+    // Short links are shared as /s/<code>; the route handler lives under /api.
+    return [{ destination: '/api/s/:code', source: '/s/:code' }];
+  },
 });
