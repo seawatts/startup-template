@@ -13,6 +13,9 @@ const config: KnipConfig = {
     'tailwindcss',
     '@tailwindcss/postcss',
     // Types for the native module's React Native peer
+    // The API server's workflow backend, loaded by name from
+    // WORKFLOW_TARGET_WORLD (docs/agents/server.md)
+    '@workflow/world-postgres',
   ],
   ignoreExportsUsedInFile: true,
   ignoreWorkspaces: [

@@ -60,7 +60,7 @@ How the app is watched in production and measured in development. CLAUDE.md keep
 PostHog's free tier is the budget, and one flood can spend a month of it in a day. Each server keeps two budgets in memory (per process; shared counting would put a database write on every event):
 - Product events (`packages/analytics/src/event-budget.ts`): per event name, the first 500 an hour go whole, then 1 in 100; after 5,000 sent of one event in a UTC day, 1 in 1,000.
 - Server exceptions (`packages/analytics/src/exception-budget.ts`): per error group, the first 5 an hour go whole, then 1 in 100 (counted, so the weight is exact); after 300 sent in a day each group sends its first and then 1 in 1,000; after 600, even groups that change every time are sampled. A new group always shows at once.
-- Webhooks (`apps/web-app/src/server/webhook-received.ts`): every delivery is a `webhook_received` event, but ignored types and refused signatures are kept 1 in 100.
+- Webhooks (`packages/api/src/http/webhook-received.ts`): every delivery is a `webhook_received` event, but ignored types and refused signatures are kept 1 in 100.
 - Everything kept from a sample carries `sample_rate`. Count with `sum(coalesce(toFloat(properties.sample_rate), 1))`, never `count()`. PostHog's project and per-issue rate limits are the cap across servers. Test sinks skip the event budget unless a test passes `{ budget: true }`.
 
 ## Alerts and dashboards

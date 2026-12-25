@@ -1,5 +1,5 @@
-import type { ScheduleKind } from '@seawatts/api/schedules/kinds';
 import { sleep } from 'workflow';
+import type { ScheduleKind } from '../schedules/kinds';
 
 async function wake(
   organizationId: string,
@@ -8,7 +8,7 @@ async function wake(
   token: string,
 ) {
   'use step';
-  const { runSchedule } = await import('@seawatts/api/schedules/run');
+  const { runSchedule } = await import('../schedules/run');
   return runSchedule(organizationId, kind, subjectId, token);
 }
 

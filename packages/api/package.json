@@ -16,6 +16,8 @@
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "stripe": "catalog:",
+    "workflow": "5.5.0",
     "zod": "catalog:"
   },
   "devDependencies": {

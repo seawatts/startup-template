@@ -1,4 +1,4 @@
-import type { DomainEvent } from '@seawatts/api/events/catalog';
+import type { DomainEvent } from '../events/catalog';
 
 // One run per published event: each handler the map lists for it runs as a
 // step of its own, side by side. A handler that fails is retried without

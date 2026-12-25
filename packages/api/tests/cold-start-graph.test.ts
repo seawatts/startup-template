@@ -27,7 +27,7 @@ function staticPackages(entry: string) {
     }
   };
   visit(join(root, entry));
-  return [...packages];
+  return Object.assign([...packages], { files: seen });
 }
 
 // Packages no area but the one named for them should load up front.
@@ -51,4 +51,16 @@ test("areas leave the rare writes' packages to the writes", () => {
         writeOnly.includes(name),
       ),
     ).toEqual([]);
+});
+
+test("the API server's front door loads neither payments, sign-in nor workflows", () => {
+  // apps/server/src/app.ts answers every request; Stripe, the full Better
+  // Auth instance (the session reader is enough) and the workflow runtime
+  // load on the paths that use them.
+  const loaded = staticPackages('apps/server/src/app.ts');
+  for (const name of [...writeOnly, 'workflow'])
+    expect(loaded.filter((spec) => spec.split('/')[0] === name)).toEqual([]);
+  expect(loaded.files.has(join(root, 'packages/auth/src/server.ts'))).toBe(
+    false,
+  );
 });
