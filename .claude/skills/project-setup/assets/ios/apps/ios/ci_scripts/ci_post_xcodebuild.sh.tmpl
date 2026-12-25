@@ -1,0 +1,25 @@
+#!/bin/sh
+# Xcode Cloud runs this after each xcodebuild action. After the archive that
+# TestFlight receives, it writes TestFlight/WhatToTest.en-US.txt next to the
+# project, and Xcode Cloud attaches that file to the build as its What to Test
+# note: the iPhone changes since the last upload (the tag testflight-uploaded)
+# and the rest of the last 25 hours (what-to-test.sh).
+set -eu
+
+[ -d "${CI_APP_STORE_SIGNED_APP_PATH:-}" ] || exit 0
+
+cd "${CI_PRIMARY_REPOSITORY_PATH:?}"
+if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || echo false)" = "true" ]; then
+  git fetch --quiet --deepen 50 origin 2>/dev/null || true
+fi
+git fetch --quiet origin "+refs/tags/testflight-uploaded:refs/tags/testflight-uploaded" 2>/dev/null || true
+
+if [ "${CI_WORKFLOW:-}" = "Nightly TestFlight" ]; then
+  export {{ENV}}_NOTES_HOURS="${{{ENV}}_CHANGE_WINDOW_HOURS:-25}"
+fi
+
+notes_dir="apps/ios/TestFlight"
+mkdir -p "$notes_dir"
+sh apps/ios/ci_scripts/what-to-test.sh testflight-uploaded HEAD >"$notes_dir/WhatToTest.en-US.txt"
+echo "What to Test:"
+cat "$notes_dir/WhatToTest.en-US.txt"

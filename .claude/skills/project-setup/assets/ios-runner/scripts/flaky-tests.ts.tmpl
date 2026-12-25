@@ -1,0 +1,184 @@
+/**
+ * Which iPhone tests fail only sometimes, from the nightly suite's job logs
+ * (.github/workflows/ios-nightly.yml), and which releases needed another try.
+ * The weekly upkeep run starts here (.claude/skills/upkeep).
+ *
+ *   bun scripts/flaky-tests.ts [days]   the last 14 days by default
+ *
+ * A test that passed on its second try, failed on one night alone, or keeps
+ * going back and forth is flaky. One that broke, stayed broken and was fixed
+ * is not.
+ */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { chunk } from './contact-sheet';
+import { gh, REPO } from './github';
+import { failureReason, nightlyResults } from './ios-nightly-results';
+
+/** How a test did one night: `S` passed on its second try, `-` didn't run. */
+export type Night = '.' | 'S' | 'F' | '-';
+
+const STAMP = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z ?/gm;
+
+/** Every test a night's log names, with how it did. */
+export function nightOutcomes(log: string): Map<string, Night> {
+  const outcomes = new Map<string, Night>();
+  for (const [, name = ''] of log.matchAll(/test case '([^']+)' passed\b/gi))
+    outcomes.set(name, '.');
+  const { failed, shaky } = nightlyResults(log);
+  for (const name of shaky) outcomes.set(name, 'S');
+  for (const name of failed) outcomes.set(name, 'F');
+  return outcomes;
+}
+
+export function isFlaky(nights: readonly Night[]): boolean {
+  if (nights.includes('S')) return true;
+  const ran = nights.filter((night) => night !== '-').join('');
+  return /\.F\./.test(ran) || /F\.+F/.test(ran);
+}
+
+export interface TestHistory {
+  name: string;
+  nights: Night[];
+}
+
+const bad = ({ nights }: TestHistory) =>
+  nights.filter((night) => night === 'S' || night === 'F').length;
+
+const lastBad = ({ nights }: TestHistory) =>
+  nights.findLastIndex((night) => night === 'S' || night === 'F');
+
+/**
+ * Tests that ever failed, each with its nights oldest first. The one that
+ * failed most recently leads, then the one that failed most often: a test
+ * last seen failing ten nights ago has usually been fixed since.
+ */
+export function histories(nights: readonly Map<string, Night>[]): {
+  flaky: TestHistory[];
+  failing: TestHistory[];
+} {
+  const names = new Set(nights.flatMap((night) => [...night.keys()]));
+  const all = [...names]
+    .map((name) => ({
+      name,
+      nights: nights.map((night) => night.get(name) ?? '-'),
+    }))
+    .filter((test) => bad(test) > 0)
+    .sort(
+      (a, b) =>
+        lastBad(b) - lastBad(a) ||
+        bad(b) - bad(a) ||
+        a.name.localeCompare(b.name),
+    );
+  return {
+    failing: all.filter(
+      ({ nights }) =>
+        !isFlaky(nights) && nights.findLast((night) => night !== '-') === 'F',
+    ),
+    flaky: all.filter(({ nights }) => isFlaky(nights)),
+  };
+}
+
+interface Run {
+  conclusion: string | null;
+  created_at: string;
+  head_sha: string;
+  html_url: string;
+  id: number;
+  run_attempt: number;
+}
+
+function runsSince(workflow: string, since: string): Run[] {
+  const runs: Run[] = [];
+  for (let page = 1; ; page++) {
+    const { workflow_runs } = gh<{ workflow_runs: Run[] }>([
+      `${REPO}/actions/workflows/${workflow}/runs?branch=main&status=completed&created=%3E%3D${since}&per_page=100&page=${page}`,
+    ]);
+    runs.push(...workflow_runs);
+    if (workflow_runs.length < 100) return runs.reverse();
+  }
+}
+
+/** `gh api` without waiting on the other nights' downloads. */
+async function download(path: string): Promise<string> {
+  const { stdout } = await promisify(execFile)('gh', ['api', path], {
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return stdout;
+}
+
+/** The suite jobs' logs of one night, without GitHub's timestamps. */
+async function suiteLog(run: Run): Promise<string> {
+  const { jobs } = JSON.parse(
+    await download(`${REPO}/actions/runs/${run.id}/jobs?per_page=100`),
+  ) as { jobs: { id: number; name: string }[] };
+  const logs = await Promise.all(
+    jobs
+      // The last job quotes the end of the others' logs.
+      .filter((job) => !job.name.startsWith('Nightly issue'))
+      .map((job) =>
+        download(`${REPO}/actions/jobs/${job.id}/logs`).catch(() => {
+          console.error(`No log for ${job.name} of ${run.html_url}`);
+          return '';
+        }),
+      ),
+  );
+  return logs.join('\n').replace(STAMP, '');
+}
+
+/** What one night said; the log itself, up to 15 MB, is let go. */
+async function readNight(run: Run) {
+  const log = await suiteLog(run);
+  const outcomes = nightOutcomes(log);
+  const reasons = new Map(
+    [...outcomes]
+      .filter(([, night]) => night === 'S' || night === 'F')
+      .map(([name]) => [name, failureReason(log, name)]),
+  );
+  return { outcomes, reasons, run };
+}
+
+if (import.meta.main) {
+  const days = Number(process.argv[2] ?? 14);
+  if (!(days > 0)) {
+    console.error('usage: bun scripts/flaky-tests.ts [days]');
+    process.exit(1);
+  }
+  const since = new Date(Date.now() - days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const nights: Awaited<ReturnType<typeof readNight>>[] = [];
+  for (const group of chunk(runsSince('ios-nightly.yml', since), 4))
+    nights.push(...(await Promise.all(group.map(readNight))));
+  const { failing, flaky } = histories(nights.map((night) => night.outcomes));
+  console.log(`${nights.length} nightly runs on main since ${since}:`);
+  for (const { outcomes, run } of nights)
+    console.log(
+      `  ${run.created_at.slice(0, 10)} ${run.head_sha.slice(0, 7)} ${outcomes.size} tests, ${run.conclusion} ${run.html_url}`,
+    );
+  const show = (title: string, tests: TestHistory[]) => {
+    console.log(`\n${title}: ${tests.length || 'none'}`);
+    for (const { name, nights: marks } of tests) {
+      console.log(`  ${marks.join('')}  ${name}`);
+      const last = nights.findLast(({ reasons }) => reasons.get(name));
+      const reason = last?.reasons.get(name)?.split('\n').join(' ');
+      if (reason) console.log(`      ${reason.slice(0, 300)}`);
+    }
+  };
+  console.log(
+    '\nOldest night first: . passed, S passed on the second try, F failed, - did not run (or no log)',
+  );
+  show('Flaky', flaky);
+  show('Broken last night, not flaky', failing);
+
+  const releases = runsSince('production.yml', since).filter(
+    (run) => run.run_attempt > 1 || run.conclusion === 'failure',
+  );
+  console.log(
+    `\nReleases that failed or needed another try: ${releases.length || 'none'}`,
+  );
+  for (const run of releases)
+    console.log(
+      `  ${run.created_at.slice(0, 10)} ${run.conclusion}, attempt ${run.run_attempt} ${run.html_url}`,
+    );
+}

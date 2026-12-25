@@ -1,0 +1,148 @@
+// Tiles screenshots into contact sheets, so a thread looks at one picture
+// where it would open four. A model reads every image at most about 1,568
+// pixels on its long side and pays about the same for it whatever it holds,
+// so four phone captures on one sheet cost about a quarter of four images.
+// Light and dark captures of a screen (`<name>-light.png`, `<name>-dark.png`)
+// sit side by side, labelled.
+//
+//   bun scripts/contact-sheet.ts <out dir> <png or folder>... [--per-sheet 4]
+//
+// Writes <out dir>/sheet-1.png, sheet-2.png, ... and prints their paths. Look
+// at the sheets while you iterate; open a single capture only to read
+// something the sheet draws too small.
+import { mkdir, readdir, stat } from 'node:fs/promises';
+import { basename, extname, join, resolve } from 'node:path';
+import sharp from 'sharp';
+
+/** The long side a model reads an image at; larger sheets only cost more. */
+export const SHEET_LONG_SIDE = 1568;
+const LABEL_HEIGHT = 28;
+const GAP = 8;
+
+/** Orders captures so each screen's light and dark sit next to each other. */
+export function orderCaptures(paths: string[]): string[] {
+  const key = (path: string) => {
+    const name = basename(path, extname(path));
+    const look = /-(light|dark)$/.exec(name);
+    return {
+      look: look?.[1] === 'dark' ? 1 : 0,
+      screen: look ? name.slice(0, -look[0].length) : name,
+    };
+  };
+  return [...paths].sort((a, b) => {
+    const left = key(a);
+    const right = key(b);
+    return left.screen === right.screen
+      ? left.look - right.look
+      : left.screen.localeCompare(right.screen);
+  });
+}
+
+/** Splits the captures into sheets of at most `perSheet`. */
+export function chunk<T>(items: T[], perSheet: number): T[][] {
+  const sheets: T[][] = [];
+  for (let start = 0; start < items.length; start += perSheet)
+    sheets.push(items.slice(start, start + perSheet));
+  return sheets;
+}
+
+/** Columns and the cell size for `count` captures of `width` x `height`. */
+export function layout(count: number, width: number, height: number) {
+  const columns = Math.min(count, width < height ? 4 : 2);
+  const rows = Math.ceil(count / columns);
+  const scale = Math.min(
+    1,
+    (SHEET_LONG_SIDE - GAP * (columns + 1)) / (columns * width),
+    (SHEET_LONG_SIDE - (GAP + LABEL_HEIGHT) * rows - GAP) / (rows * height),
+  );
+  return {
+    cellHeight: Math.max(1, Math.floor(height * scale)),
+    cellWidth: Math.max(1, Math.floor(width * scale)),
+    columns,
+    rows,
+  };
+}
+
+const escapeXml = (text: string) =>
+  text.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Writes one sheet, in the format of `out`'s extension. */
+export async function sheet(paths: string[], out: string) {
+  const sizes = await Promise.all(paths.map((path) => sharp(path).metadata()));
+  const width = Math.max(...sizes.map((size) => size.width ?? 1));
+  const height = Math.max(...sizes.map((size) => size.height ?? 1));
+  const { cellHeight, cellWidth, columns, rows } = layout(
+    paths.length,
+    width,
+    height,
+  );
+  const tiles = await Promise.all(
+    paths.map(async (path, index) => {
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      const left = GAP + column * (cellWidth + GAP);
+      const top = GAP + row * (cellHeight + LABEL_HEIGHT + GAP);
+      const image = await sharp(path)
+        .resize(cellWidth, cellHeight, {
+          background: '#808080',
+          fit: 'contain',
+        })
+        .png()
+        .toBuffer();
+      const label = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${cellWidth}" height="${LABEL_HEIGHT}"><text x="2" y="${LABEL_HEIGHT - 9}" font-family="sans-serif" font-size="16" fill="#111">${escapeXml(basename(path, extname(path)))}</text></svg>`,
+      );
+      return [
+        { input: label, left, top },
+        { input: image, left, top: top + LABEL_HEIGHT },
+      ];
+    }),
+  );
+  await sharp({
+    create: {
+      background: '#f2f2f2',
+      channels: 3,
+      height: GAP + rows * (cellHeight + LABEL_HEIGHT + GAP),
+      width: GAP + columns * (cellWidth + GAP),
+    },
+  })
+    .composite(tiles.flat())
+    .toFile(out);
+}
+
+async function expand(inputs: string[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const input of inputs) {
+    const path = resolve(input);
+    if ((await stat(path)).isDirectory()) {
+      for (const name of await readdir(path))
+        if (name.toLowerCase().endsWith('.png')) found.push(join(path, name));
+    } else found.push(path);
+  }
+  return found;
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const flag = args.indexOf('--per-sheet');
+  const perSheet = flag >= 0 ? Number(args.splice(flag, 2)[1]) : 4;
+  const [outDir, ...inputs] = args;
+  if (!outDir || inputs.length === 0 || !(perSheet > 0)) {
+    console.error(
+      'Usage: bun scripts/contact-sheet.ts <out dir> <png or folder>... [--per-sheet 4]',
+    );
+    process.exit(1);
+  }
+  const captures = orderCaptures(await expand(inputs));
+  if (captures.length === 0) {
+    console.error('No PNG captures found.');
+    process.exit(1);
+  }
+  await mkdir(outDir, { recursive: true });
+  const sheets = chunk(captures, perSheet);
+  for (const [index, group] of sheets.entries()) {
+    const out = join(outDir, `sheet-${index + 1}.png`);
+    await sheet(group, out);
+    console.info(out);
+  }
+}

@@ -1,0 +1,78 @@
+import { expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { compileErrors } from '../../apps/ios/scripts/ios';
+import { encodePicture, extractPictures, MAX_SHEETS } from '../ios-ui-pictures';
+
+const ROOT = join(import.meta.dir, '../..');
+const stamped = (lines: string[]) =>
+  lines.map((line) => `2026-12-24T10:00:00.0000000Z ${line}`).join('\r\n');
+
+test('a picture comes back out of a timestamped job log byte for byte', () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(10_000));
+  const log = stamped(['before', ...encodePicture('sheet-1.webp', bytes), '']);
+  const pictures = extractPictures(log);
+  expect([...pictures.keys()]).toEqual(['sheet-1.webp']);
+  expect(pictures.get('sheet-1.webp')?.equals(Buffer.from(bytes))).toBe(true);
+});
+
+test('a picture cut off before its end line is left out', () => {
+  const lines = encodePicture('sheet-1.webp', new Uint8Array(9000));
+  expect(extractPictures(stamped(lines.slice(0, -1))).size).toBe(0);
+});
+
+test('the job prints sheets of the captures in every folder, not the result bundle', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ios-ui-pictures-'));
+  const capture = (path: string) =>
+    sharp({
+      create: { background: '#fff', channels: 3, height: 2622, width: 1206 },
+    })
+      .png()
+      .toFile(join(dir, path));
+  for (const folder of ['shots', 'figures', '{{APP}}.xcresult'])
+    mkdirSync(join(dir, folder));
+  await capture('shots/today-dark.png');
+  await capture('shots/today-light.png');
+  await capture('figures/trends-light.png');
+  await capture('{{APP}}.xcresult/inside.png');
+  const printed = spawnSync(
+    process.execPath,
+    [join(ROOT, 'scripts/ios-ui-pictures.ts'), 'print', dir],
+    { encoding: 'utf8' },
+  );
+  rmSync(dir, { recursive: true });
+  expect(printed.stdout).toContain('Printed 3 of 3 pictures');
+  const [sheet] = extractPictures(printed.stdout).values();
+  const { format, width } = await sharp(sheet).metadata();
+  expect(format).toBe('webp');
+  expect(width).toBeLessThanOrEqual(1568);
+  expect(MAX_SHEETS).toBeLessThanOrEqual(12);
+});
+
+test('the pictures print in a job of their own, after a failed run too', () => {
+  const ui = readFileSync(join(ROOT, '.github/workflows/ios-ui.yml'), 'utf8');
+  const [tests, pictures] = ui.split('\n  pictures:\n');
+  expect(tests).not.toContain('ios-ui-pictures.ts print');
+  expect(pictures).toContain('name: Print the pictures');
+  expect(pictures).toContain('needs: ui');
+  expect(pictures).toContain('!cancelled()');
+});
+
+test('compile errors are listed once each, by their place in apps/ios', () => {
+  const lane = '/Users/me/Library/Caches/{{SLUG}}-ios/lanes/2/apps/ios';
+  const line = `${lane}/Sources/App/AppModel.swift:12:5: error: cannot find 'x' in scope`;
+  expect(
+    compileErrors(
+      [
+        line,
+        line,
+        `${lane}/Sources/App/AppModel.swift:14:5: warning: unused`,
+        "Test Case '-[A b]' started.",
+        `${lane}/Tests/{{APP}}Tests/ATests.swift:3: error: -[A b] : XCTAssertTrue failed`,
+      ].join('\n'),
+    ),
+  ).toEqual(["Sources/App/AppModel.swift:12:5: cannot find 'x' in scope"]);
+});

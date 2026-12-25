@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Keeps one "Production release is failing" issue open while main's release
+# fails, and closes it on the next good run (docs/agents/production.md).
+set -euo pipefail
+title="Production release is failing"
+existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+failed=false
+for result in $RESULTS; do
+  case "$result" in failure | cancelled) failed=true ;; esac
+done
+if [ "$failed" = true ]; then
+  body="The release workflow failed for ${GITHUB_SHA:-this commit} (job results: $RESULTS). Production may still be on the previous commit. Run: $RUN_URL"
+  if [ -n "$existing" ]; then
+    gh issue comment "$existing" --body "$body"
+  else
+    gh issue create --title "$title" --label area:ci --body "$body" ||
+      gh issue create --title "$title" --body "$body"
+  fi
+  exit 1
+fi
+if [ -n "$existing" ]; then
+  gh issue close "$existing" --comment "The release for ${GITHUB_SHA:-this commit} passed: $RUN_URL"
+fi

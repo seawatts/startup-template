@@ -1,0 +1,24 @@
+import { expect, test } from 'bun:test';
+import { lag } from '../testflight-lag';
+
+const now = new Date('2026-12-04T12:00:00Z');
+
+test('nothing after the tag is current', () => {
+  expect(lag([], now)).toEqual({ kind: 'current' });
+});
+
+test('a recent iPhone change is behind but not stalled', () => {
+  const result = lag([new Date('2026-12-04T10:00:00Z')], now);
+  expect(result).toMatchObject({ commits: 1, kind: 'behind', stalled: false });
+});
+
+test('the oldest pending change past the limit is a stall', () => {
+  const result = lag(
+    [new Date('2026-12-04T11:00:00Z'), new Date('2026-12-04T04:00:00Z')],
+    now,
+  );
+  expect(result).toMatchObject({ commits: 2, oldestHours: 8, stalled: true });
+  expect(lag([new Date('2026-12-04T04:00:00Z')], now, 12)).toMatchObject({
+    stalled: false,
+  });
+});

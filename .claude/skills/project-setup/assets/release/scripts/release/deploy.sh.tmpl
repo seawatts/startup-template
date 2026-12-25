@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# The release workflow's Vercel step (docs/agents/production.md): a production
+# deploy of this commit, built by Vercel. VERCEL_TOKEN reaches the CLI only
+# through its environment, never its arguments.
+#
+# A push that changes nothing the web build reads (an iPhone-only merge, say)
+# builds nothing: Vercel bills build minutes and keeps every deployment, so
+# the step first asks which commit production runs and skips the build when
+# needs-deploy.sh says nothing between it and this commit matters. Started by
+# hand (FORCE_DEPLOY=true), it always builds.
+set -euo pipefail
+: "${VERCEL_TOKEN:?VERCEL_TOKEN is missing (docs/agents/production.md, Turning it on)}"
+: "${VERCEL_ORG_ID:?VERCEL_ORG_ID is missing}"
+: "${VERCEL_PROJECT_ID:?VERCEL_PROJECT_ID is missing}"
+head="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+here="$(cd "$(dirname "$0")" && pwd)"
+
+if [ "${FORCE_DEPLOY:-false}" != true ]; then
+  # The token goes to curl on stdin, never in its arguments.
+  production=$(
+    printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" |
+      curl --silent --show-error --fail --max-time 20 --config - \
+        "https://api.vercel.com/v13/deployments/{{HOST}}?teamId=${VERCEL_ORG_ID}" |
+      node -e '
+        let s = "";
+        process.stdin.on("data", (c) => (s += c)).on("end", () => {
+          try { process.stdout.write(JSON.parse(s).meta?.githubCommitSha ?? ""); }
+          catch { process.stdout.write(""); }
+        });
+      '
+  ) || production=""
+  if [ "$(bash "$here/needs-deploy.sh" "$production" "$head")" = false ]; then
+    echo "Production runs ${production}; nothing the web build reads changed since. No Vercel build."
+    exit 0
+  fi
+  echo "Production runs ${production:-an unknown commit}; building ${head}."
+fi
+
+vercel deploy --prod --yes --archive=tgz \
+  --meta githubCommitSha="$head" \
+  --meta githubCommitRef=main

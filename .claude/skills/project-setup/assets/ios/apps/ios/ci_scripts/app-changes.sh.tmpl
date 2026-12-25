@@ -1,0 +1,23 @@
+#!/bin/sh
+# The commits that change the app itself: `git log` with the options and range
+# given, kept to the files that end up in the build. Tests, App Store picture
+# runs, build scripts, evals and readmes are under apps/ios but not in the
+# app, so a commit that touches only those makes no TestFlight build and is
+# never listed as something to test. The one list of those paths: both
+# uploaders, the wake-up after a merge, the lag check and the What to Test
+# note all read it from here. Run it from the repository's root.
+#
+#   app-changes.sh [git log options and range]
+set -eu
+exec git log "$@" -- apps/ios \
+  ':(exclude)apps/ios/ci_scripts' \
+  ':(exclude)apps/ios/scripts' \
+  ':(exclude)apps/ios/release' \
+  ':(exclude)apps/ios/Evals' \
+  ':(exclude)apps/ios/Tests' \
+  ':(exclude)apps/ios/UITests' \
+  ':(exclude)apps/ios/WatchUITests' \
+  ':(exclude,glob)apps/ios/Packages/*/Tests/**' \
+  ':(exclude,glob)apps/ios/Packages/*/scripts/**' \
+  ':(exclude,glob)apps/ios/**/*.md' \
+  ':(exclude,glob)apps/ios/*.json'

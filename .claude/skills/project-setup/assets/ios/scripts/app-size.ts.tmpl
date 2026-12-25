@@ -1,0 +1,126 @@
+/**
+ * How big the iPhone app is to download and to keep, for the newest
+ * TestFlight build against the ones about 7, 14 and 28 days older, from
+ * App Store Connect. Read only. The weekly upkeep run uses it
+ * (.claude/skills/upkeep).
+ *
+ *   scripts/agent-secrets.sh run -- bun scripts/app-size.ts
+ *
+ * The sizes are what Apple sends one iPhone, so a picture kept for other
+ * screens or devices doesn't count. The Mac's TestFlight agent logs the
+ * unthinned app beside them (apps/ios/build/app-sizes.tsv).
+ */
+import { API, apiToken, BUNDLE_ID, NO_KEY_EXIT } from './testflight-notes';
+
+export const COMPARE_DAYS = [7, 14, 28];
+const DAY = 86_400_000;
+
+export interface Build {
+  bundleId: string;
+  uploaded: Date;
+  version: string;
+}
+
+/** The newest build, then the newest one at least each number of days older. */
+export function pickBuilds(newestFirst: readonly Build[]): Build[] {
+  const [newest] = newestFirst;
+  if (!newest) return [];
+  const older = COMPARE_DAYS.map((days) =>
+    newestFirst.find(
+      (build) =>
+        newest.uploaded.getTime() - build.uploaded.getTime() >= days * DAY,
+    ),
+  );
+  return [...new Set([newest, ...older])].filter((build) => build != null);
+}
+
+export interface FileSize {
+  deviceModel: string;
+  downloadBytes: number;
+  installBytes: number;
+}
+
+/** The largest any one iPhone gets; "Universal" is every device's at once. */
+export function iPhoneSize(sizes: readonly FileSize[]): FileSize | undefined {
+  return sizes
+    .filter((size) => size.deviceModel.startsWith('iPhone'))
+    .toSorted((a, b) => b.downloadBytes - a.downloadBytes)[0];
+}
+
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+if (import.meta.main) {
+  const keyId = process.env.APP_STORE_CONNECT_KEY_ID;
+  const issuerId = process.env.APP_STORE_CONNECT_ISSUER_ID;
+  const privateKey = process.env.APP_STORE_CONNECT_PRIVATE_KEY;
+  if (!keyId || !issuerId || !privateKey) {
+    console.error(
+      'No App Store Connect API key in the environment: run it through scripts/agent-secrets.sh run --.',
+    );
+    process.exit(NO_KEY_EXIT);
+  }
+  const token = apiToken(
+    { issuerId, keyId, privateKey },
+    Math.floor(Date.now() / 1000),
+  );
+  const get = async <T>(url: string): Promise<T> => {
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!response.ok)
+      throw new Error(`App Store Connect answered ${response.status}`);
+    return (await response.json()) as T;
+  };
+
+  const apps = await get<{ data: { id: string }[] }>(
+    `${API}/apps?filter[bundleId]=${BUNDLE_ID}&fields[apps]=bundleId`,
+  );
+  const appId = apps.data[0]?.id;
+  if (!appId) throw new Error(`no App Store Connect app for ${BUNDLE_ID}`);
+
+  interface BuildPage {
+    data: {
+      attributes: { uploadedDate: string; version: string };
+      relationships?: { buildBundles?: { data?: { id: string }[] } };
+    }[];
+    links?: { next?: string };
+  }
+  const builds: Build[] = [];
+  const oldest = Date.now() - (Math.max(...COMPARE_DAYS) + 2) * DAY;
+  let url: string | undefined =
+    `${API}/builds?filter[app]=${appId}&sort=-uploadedDate&limit=200&include=buildBundles` +
+    '&fields[builds]=version,uploadedDate,buildBundles&fields[buildBundles]=bundleType';
+  while (url) {
+    const page: BuildPage = await get<BuildPage>(url);
+    for (const { attributes, relationships } of page.data) {
+      const bundleId = relationships?.buildBundles?.data?.[0]?.id;
+      if (bundleId)
+        builds.push({
+          bundleId,
+          uploaded: new Date(attributes.uploadedDate),
+          version: attributes.version,
+        });
+    }
+    const last = builds.at(-1);
+    url =
+      last && last.uploaded.getTime() < oldest ? undefined : page.links?.next;
+  }
+
+  const rows = await Promise.all(
+    pickBuilds(builds).map(async (build) => {
+      const sizes = await get<{ data: { attributes: FileSize }[] }>(
+        `${API}/buildBundles/${build.bundleId}/buildBundleFileSizes?limit=200`,
+      );
+      return { build, size: iPhoneSize(sizes.data.map((s) => s.attributes)) };
+    }),
+  );
+  if (rows.length === 0) console.log('No builds.');
+  for (const { build, size } of rows)
+    console.log(
+      `${build.uploaded.toISOString().slice(0, 10)} build ${build.version}: ${
+        size
+          ? `${megabytes(size.downloadBytes)} to download, ${megabytes(size.installBytes)} installed`
+          : 'Apple has no size for it yet'
+      }`,
+    );
+}

@@ -1,0 +1,130 @@
+# iPhone UI tests or the figure tour on {{OWNER}}'s Mac, started by a thread
+# (workflow_dispatch) instead of a Remote Control session (docs/agents/ios-mac.md).
+# The job runs on one of the Mac's self-hosted runners labelled `{{SLUG}}-ios`,
+# and its `bun ios:*` command waits in the same queue as every other run on the
+# Mac, so it never adds a simulator. Self-hosted jobs aren't billed; never
+# point this at a GitHub-hosted macOS runner (the repository is private and
+# those minutes cost money). It reads no secrets and uploads nothing to GitHub:
+# the runner is on the Mac, so its screenshots, figures and a failed run's
+# result bundle go straight into the Mac's checkout at
+# ~/{{MAC_CHECKOUT}}/.review-shots/ios-ui-<run id>/ (git-ignored),
+# where a thread reads them over its folder link. GitHub's artifact storage is
+# one small pool for every private repository on the account, and a full pool
+# had stopped the screenshots. A second job prints small
+# contact sheets of them into its own log, so a cloud thread opens them with no
+# link to the Mac: `bun scripts/ios-ui-pictures.ts get <run id> <folder>`.
+name: iPhone UI tests
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to test
+        required: true
+      only_testing:
+        description: "-only-testing targets, separated by commas, e.g. {{APP}}UITests/HomeUITests,{{APP}}Tests/HomeShotTests: one build runs them all (empty runs every test)"
+        required: false
+        default: ""
+      simulator:
+        description: "Device type for the queue's simulator in place of iPhone 17, e.g. iPad Air 11-inch (M3)"
+        required: false
+        default: ""
+      compile:
+        description: Only compile the app and its tests (bun ios:compile), for the first push while the tests are still being written
+        type: boolean
+        default: false
+      figures:
+        description: Run the figure tour (bun ios:figures) instead of the tests, only the figures only_testing names when it is set
+        type: boolean
+        default: false
+      watch:
+        description: Run the Apple Watch UI tests and write their figures (bun ios:watch-figures) instead
+        type: boolean
+        default: false
+      store_shots:
+        description: Take the App Store screenshots (bun ios:store-shots on an iPhone 17 Pro Max, then the watch tour, once the app has one)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ios-ui-${{ inputs.ref }}-${{ inputs.only_testing }}-${{ inputs.figures }}-${{ inputs.watch }}-${{ inputs.simulator }}-${{ inputs.store_shots }}-${{ inputs.compile }}
+  cancel-in-progress: true
+jobs:
+  ui:
+    name: UI tests on the Mac
+    runs-on: [self-hosted, macOS, {{SLUG}}-ios]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: {{BUN}}
+      - name: Install dependencies
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          bun install --frozen-lockfile
+      - name: Run in the Mac's queue
+        env:
+          ONLY_TESTING: ${{ inputs.only_testing }}
+          COMPILE: ${{ inputs.compile }}
+          FIGURES: ${{ inputs.figures }}
+          WATCH: ${{ inputs.watch }}
+          SIMULATOR: ${{ inputs.simulator }}
+          STORE_SHOTS: ${{ inputs.store_shots }}
+        run: |
+          OUT="${OUT:-$HOME/{{MAC_CHECKOUT}}/.review-shots/ios-ui-$GITHUB_RUN_ID}"
+          rm -rf "$OUT" apps/ios/build/*.xcresult
+          mkdir -p "$OUT/shots"
+          echo "Screenshots, figures and a failed run's result bundle: $OUT" | tee -a "$GITHUB_STEP_SUMMARY"
+          export TEST_RUNNER_{{ENV}}_SHOTS="$OUT/shots"
+          if [ -n "$SIMULATOR" ]; then export IOS_SIMULATOR="$SIMULATOR"; fi
+          status=0
+          if [ "$COMPILE" = "true" ]; then
+            bun ios:compile || status=$?
+          elif [ "$STORE_SHOTS" = "true" ]; then
+            TEST_RUNNER_{{ENV}}_STORE_SHOTS=1 bun ios:store-shots "$OUT/store" || status=$?
+            if grep -q '^  {{APP}}Watch:' apps/ios/project.yml; then
+              {{ENV}}_TWELVE_HOUR=1 WATCH_SIMULATOR="Apple Watch Ultra 3 (49mm)" bun ios:watch-figures "$OUT/watch" || status=$?
+            fi
+          elif [ "$WATCH" = "true" ]; then
+            bun ios:watch-figures "$OUT/figures" || status=$?
+          elif [ "$FIGURES" = "true" ]; then
+            # only_testing narrows the tour to the figures that changed.
+            read -ra named <<< "${ONLY_TESTING//,/ }"
+            bun ios:figures "$OUT/figures" ${named[@]+"${named[@]}"} || status=$?
+          elif [ -n "$ONLY_TESTING" ]; then
+            # Several classes in one job share one build and one lane.
+            args=()
+            for target in ${ONLY_TESTING//,/ }; do args+=("-only-testing:$target"); done
+            bun ios:test "${args[@]}" || status=$?
+          else
+            bun ios:test || status=$?
+          fi
+          # A failed run keeps its result bundle beside the screenshots.
+          if [ "$status" -ne 0 ]; then
+            for bundle in apps/ios/build/*.xcresult; do [ -e "$bundle" ] && mv "$bundle" "$OUT/"; done
+          fi
+          exit "$status"
+  # Its own job, so the test job's log stays short enough to read. A failed run
+  # prints the pictures it took before it stopped.
+  pictures:
+    name: Print the pictures
+    needs: ui
+    if: ${{ !cancelled() && !inputs.compile }}
+    runs-on: [self-hosted, macOS, {{SLUG}}-ios]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: {{BUN}}
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Print contact sheets
+        run: bun scripts/ios-ui-pictures.ts print "$HOME/{{MAC_CHECKOUT}}/.review-shots/ios-ui-$GITHUB_RUN_ID"

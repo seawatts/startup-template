@@ -1,0 +1,56 @@
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import {
+  compareVersions,
+  isClosedVersion,
+  marketingVersion,
+  openVersion,
+} from '../app-store-version';
+
+const live = { state: 'READY_FOR_DISTRIBUTION', version: '1.1' };
+
+test("main's version is read from the build settings", () => {
+  expect(
+    marketingVersion(readFileSync('apps/ios/Config/Base.xcconfig', 'utf8')),
+  ).toMatch(/^\d+\.\d+/);
+  expect(marketingVersion('SWIFT_VERSION = 6.0')).toBeNull();
+});
+
+test('an approved version is closed, so the next one is built', () => {
+  expect(openVersion('1.1', [live])).toBe('1.2');
+  expect(
+    openVersion('1.1', [
+      { state: 'PENDING_DEVELOPER_RELEASE', version: '1.2' },
+      live,
+    ]),
+  ).toBe('1.3');
+  expect(
+    openVersion('1.9', [{ state: 'READY_FOR_DISTRIBUTION', version: '1.9.1' }]),
+  ).toBe('1.10');
+});
+
+test('a version still in review or not submitted takes builds', () => {
+  const review = { state: 'WAITING_FOR_REVIEW', version: '1.2' };
+  expect(openVersion('1.2', [review, live])).toBe('1.2');
+  expect(openVersion('1.3', [review, live])).toBe('1.3');
+  expect(openVersion('1.0', [])).toBe('1.0');
+});
+
+test('versions compare as numbers', () => {
+  expect(compareVersions('1.10', '1.9')).toBeGreaterThan(0);
+  expect(compareVersions('1.2', '1.2.0')).toBe(0);
+});
+
+test("Apple's refusals of a closed version are recognised", () => {
+  expect(
+    isClosedVersion(
+      "Invalid Pre-Release Train. The train version '1.1' is closed for new build submissions",
+    ),
+  ).toBe(true);
+  expect(
+    isClosedVersion(
+      'The value for key CFBundleShortVersionString [1.1] must contain a higher version than that of the previously approved version [1.1].',
+    ),
+  ).toBe(true);
+  expect(isClosedVersion('error: No signing certificate')).toBe(false);
+});

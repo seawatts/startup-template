@@ -1,0 +1,71 @@
+import { expect, test } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import {
+  chunk,
+  layout,
+  orderCaptures,
+  SHEET_LONG_SIDE,
+} from '../contact-sheet';
+
+test("each screen's light capture sits just before its dark one", () => {
+  expect(
+    orderCaptures([
+      '/s/home-dark.png',
+      '/s/account-light.png',
+      '/s/home-light.png',
+      '/s/account-dark.png',
+      '/s/notes.png',
+    ]),
+  ).toEqual([
+    '/s/account-light.png',
+    '/s/account-dark.png',
+    '/s/home-light.png',
+    '/s/home-dark.png',
+    '/s/notes.png',
+  ]);
+});
+
+test('a sheet holds at most the asked number of captures', () => {
+  expect(chunk([1, 2, 3, 4, 5], 4)).toEqual([[1, 2, 3, 4], [5]]);
+});
+
+test('a sheet never grows past the long side a model reads', () => {
+  for (const [count, width, height] of [
+    [4, 1206, 2622],
+    [2, 1206, 2622],
+    [4, 2880, 1800],
+    [1, 400, 300],
+  ] as const) {
+    const cell = layout(count, width, height);
+    expect(cell.columns * cell.cellWidth).toBeLessThanOrEqual(SHEET_LONG_SIDE);
+    expect(cell.rows * cell.cellHeight).toBeLessThanOrEqual(SHEET_LONG_SIDE);
+    expect(cell.cellWidth).toBeLessThanOrEqual(width);
+  }
+});
+
+test('the command writes one labelled sheet per four captures', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'contact-sheet-'));
+  for (const name of ['a-light', 'a-dark', 'b-light', 'b-dark', 'c-light'])
+    await sharp({
+      create: { background: '#336699', channels: 3, height: 2622, width: 1206 },
+    })
+      .png()
+      .toFile(join(dir, `${name}.png`));
+  const out = join(dir, 'sheets');
+  const run = Bun.spawnSync(
+    [process.execPath, join(import.meta.dir, '../contact-sheet.ts'), out, dir],
+    { stderr: 'pipe', stdout: 'pipe' },
+  );
+  expect(run.exitCode).toBe(0);
+  expect(run.stdout.toString().trim().split('\n')).toEqual([
+    join(out, 'sheet-1.png'),
+    join(out, 'sheet-2.png'),
+  ]);
+  const first = await sharp(join(out, 'sheet-1.png')).metadata();
+  expect(Math.max(first.width ?? 0, first.height ?? 0)).toBeLessThanOrEqual(
+    SHEET_LONG_SIDE,
+  );
+});

@@ -1,0 +1,86 @@
+/**
+ * Is internal TestFlight behind main? The Mac's TestFlight agent moves the tag
+ * `testflight-uploaded` to each commit it uploads (scripts/ios-testflight-mac.ts).
+ * This compares that tag with main's iPhone changes and exits 1 when the
+ * oldest iPhone change not yet uploaded is older than the limit (6 hours by
+ * default): the agent has stalled (an expired sign-in, a stuck lock, the Mac
+ * off). The daily triage runs it, and a thread that merged an iPhone change
+ * runs it half an hour later with 0.5. When the last upload failed it says why
+ * (the tag `testflight-failed` carries the reason) and exits 1 at once.
+ *
+ *   bun scripts/testflight-lag.ts [hours]
+ */
+import { spawnSync } from 'node:child_process';
+import { failedUpload } from './release/failed-upload';
+
+export const TAG = 'testflight-uploaded';
+export const DEFAULT_LIMIT_HOURS = 6;
+
+export type Lag =
+  | { kind: 'current' }
+  | { kind: 'behind'; commits: number; oldestHours: number; stalled: boolean };
+
+/** `pending` holds the commit time of each iPhone change after the tag. */
+export function lag(
+  pending: Date[],
+  now: Date,
+  limitHours = DEFAULT_LIMIT_HOURS,
+): Lag {
+  if (pending.length === 0) return { kind: 'current' };
+  const oldest = Math.min(...pending.map((date) => date.getTime()));
+  const oldestHours = (now.getTime() - oldest) / 3_600_000;
+  return {
+    commits: pending.length,
+    kind: 'behind',
+    oldestHours,
+    stalled: oldestHours > limitHours,
+  };
+}
+
+function run(command: string, args: string[]) {
+  const result = spawnSync(command, args, { encoding: 'utf8' });
+  if (result.status !== 0)
+    throw new Error(
+      `${command} ${args.join(' ')} failed: ${result.stderr.trim()}`,
+    );
+  return result.stdout.trim();
+}
+
+if (import.meta.main) {
+  const limit = Number(process.argv[2] ?? DEFAULT_LIMIT_HOURS);
+  run('git', [
+    'fetch',
+    '--quiet',
+    '--force',
+    'origin',
+    'main',
+    `+refs/tags/${TAG}:refs/tags/${TAG}`,
+  ]);
+  const times = run('sh', [
+    'apps/ios/ci_scripts/app-changes.sh',
+    '--format=%cI',
+    `${TAG}..origin/main`,
+  ])
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => new Date(line));
+  const result = lag(times, new Date(), limit);
+  const failure = failedUpload();
+  if (result.kind === 'current') {
+    console.info('TestFlight has every iPhone change on main.');
+  } else {
+    const hours = result.oldestHours.toFixed(1);
+    const line = `TestFlight is ${result.commits} iPhone change(s) behind main; the oldest merged ${hours} h ago.`;
+    if (failure) {
+      console.error(`${line} The last upload failed: ${failure}`);
+      process.exit(1);
+    }
+    if (result.stalled) {
+      console.error(
+        `${line} The Mac's TestFlight agent looks stalled: check ~/Library/Logs/{{SLUG}}-testflight.log on the Mac (docs/agents/ios-mac.md).`,
+      );
+      process.exit(1);
+    }
+    console.info(`${line} Within the ${limit} h limit.`);
+  }
+}

@@ -1,0 +1,17 @@
+---
+name: dependency-updates
+description: Updates {{APP}}'s dependencies in one checked pull request a week. Use for the weekly dependency run, or when asked to update, bump or audit packages.
+---
+
+# Weekly dependency update
+
+1. Fresh `origin/main`, branch `claude/deps-<yyyy-mm-dd>`, `bun install --frozen-lockfile`.
+2. `bun scripts/deps-weekly.ts` lists patch and minor updates, then majors (a 0.x minor counts as a major). It skips patched packages and those in `scripts/deps-weekly-holds.json`. Both lists empty: stop and say nothing.
+3. `bun scripts/deps-weekly.ts --apply`, then `bun install`.
+4. One major: the oldest, or the one with a security fix. Read its release notes first, then `bun scripts/deps-weekly.ts --apply-major <name>`. One that needs more than a small change gets its own issue. Sign-in, payments and the database driver wait for {{OWNER}}.
+5. Fix what breaks, narrowest check first. A bump that needs more than a few lines goes back, with its reason in the holds file. Never skip a test.
+6. A patched package keeps its version, or gets its patch made again with its guard test green ([releases](../../../docs/agents/releases.md#dependencies)).
+7. Build, run the traced-function check, then ship it with [merge-pull-request](../merge-pull-request/SKILL.md): one issue and one pull request, listing each package from and to, the major and what its notes asked for, the holds and the majors still waiting.
+8. If the release fails, revert the merge at once and file why.
+
+Report one line only when something merged, failed or needs a decision.

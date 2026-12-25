@@ -1,0 +1,159 @@
+# Releases {{APP}} (docs/agents/production.md): a merge to main migrates the
+# production database, then deploys the web app to Vercel, then probes the new
+# deployment with `bun check:deploy`. The app never starts against a table or
+# column that is not there yet. Checks stay local: this workflow runs no tests.
+#
+# The deploy and probe jobs run only once apps/web-app/vercel.json stops Vercel
+# deploying main by itself (`git.deploymentEnabled.main: false`). Until then
+# Vercel's Git integration deploys main and this workflow only migrates.
+name: {{APP}} release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: {{SLUG}}-release
+  cancel-in-progress: false
+env:
+  FORCE_COLOR: 3
+jobs:
+  migrate:
+    name: Migrate the production database
+    if: github.ref == 'refs/heads/main'
+    runs-on: {{RELEASE_RUNNER}}
+    timeout-minutes: 10
+    outputs:
+      workflow-deploys: ${{ steps.plan.outputs.workflow-deploys }}
+    env:
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan the release
+        id: plan
+        run: bash scripts/release/plan.sh
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: {{BUN}}
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: Build the database package
+        run: bun run build --filter={{SCOPE}}/db...
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+      # Every release migrates, whatever the push changed: a queued run that
+      # was cancelled must not take its migration with it. Applying
+      # migrations again does nothing.
+      - name: Apply migrations
+        run: bun run --cwd packages/db migrate
+        env:
+          NODE_ENV: production
+          CI: true
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # Migrations run as the migrator role (docs/agents/database-roles.md).
+          POSTGRES_MIGRATOR_URL: ${{ secrets.POSTGRES_MIGRATOR_URL }}
+          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
+          POSTGRES_URL_NON_POOLING: ${{ secrets.POSTGRES_URL_NON_POOLING }}
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DATABASE: ${{ secrets.POSTGRES_DATABASE }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+          SUPABASE_JWT_SECRET: ${{ secrets.SUPABASE_JWT_SECRET }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+
+  deploy:
+    name: Deploy the web app to Vercel
+    needs: migrate
+    if: needs.migrate.outputs.workflow-deploys == 'true'
+    runs-on: {{RELEASE_RUNNER}}
+    timeout-minutes: 20
+    env:
+      # Not secret: the team and project the CLI deploys to.
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      # A fresh checkout with nothing installed: the CLI uploads tracked files
+      # and Vercel builds them (root directory apps/web-app). Full history, so
+      # deploy.sh can compare this commit with the one production runs.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Into the job's temp folder, so the Mac's own global tools stay as
+      # they are.
+      - name: Install the pinned Vercel CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/vercel" --no-audit --no-fund vercel@60.1.1
+          echo "$RUNNER_TEMP/vercel/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Deploy to production
+        run: bash scripts/release/deploy.sh
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          # A run started by hand always builds; a push builds only when
+          # something the web build reads changed (needs-deploy.sh).
+          FORCE_DEPLOY: ${{ github.event_name == 'workflow_dispatch' }}
+
+  probe:
+    name: Probe the production deployment
+    needs: deploy
+    runs-on: {{RELEASE_RUNNER}}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: {{BUN}}
+      - name: Signed-out probes of every kind of function
+        run: bun check:deploy https://{{HOST}}
+
+{{#IOS_RUNNER}}
+  testflight:
+    # Start the Mac's TestFlight agent now instead of at its next 10-minute
+    # pass (scripts/ios-testflight-mac.ts). The agent decides what to build;
+    # this only wakes it, and never fails the release.
+    name: Wake the TestFlight agent for iPhone changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: {{RELEASE_RUNNER}}
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Wake the agent when apps/ios changed
+        env:
+          PUSHED_BEFORE: ${{ github.event.before }}
+        run: bash scripts/release/wake-testflight.sh
+{{/IOS_RUNNER}}
+
+  report:
+    name: Keep a failing release loud
+    needs: [migrate, deploy, probe]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: {{RELEASE_RUNNER}}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Open or close the release issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ needs.migrate.result }} ${{ needs.deploy.result }} ${{ needs.probe.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/release/report.sh

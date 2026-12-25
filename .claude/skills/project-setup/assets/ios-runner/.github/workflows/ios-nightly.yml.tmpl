@@ -1,0 +1,199 @@
+# Every night on {{OWNER}}'s Mac (the `{{SLUG}}-ios` self-hosted runners, never a
+# GitHub-hosted one): the whole iPhone suite on main through the Mac's
+# simulator queue, split across four of its lanes
+# (scripts/ios-nightly-shards.ts), then a tidy of merged worktrees and old
+# build folders (docs/agents/ios-mac.md). A failed suite opens one issue (or
+# comments on the one already open) and a passing night closes it.
+name: iPhone nightly
+on:
+  schedule:
+    # UTC. Pick an hour the Mac is on and nobody is using it.
+    - cron: "23 10 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+concurrency:
+  group: ios-nightly-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  # On the Mac, which every job here shares, never in GitHub's artifact
+  # storage: one folder per shard. mac:cleanup clears it after two weeks.
+  NIGHT: {{MAC_CHECKOUT}}/.review-shots/ios-nightly-${{ github.run_id }}
+jobs:
+  suite:
+    name: Suite ${{ matrix.shard }} of 4
+    runs-on: [self-hosted, macOS, {{SLUG}}-ios]
+    # The job's limit stops every step, the `if: always()` ones too, so the
+    # suite gets its own shorter limit below and the steps after it always
+    # have time to run.
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      # The branch it was started on: main every night, and a branch that
+      # changes the suite when it is tried by hand.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: {{BUN}}
+      - name: Install dependencies
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          bun install --frozen-lockfile
+      - name: Run this shard's tests in the Mac's queue
+        id: suite
+        # A shard past this limit counts as a failed night: the tests that
+        # failed before the cut-off still go on the nightly issue.
+        timeout-minutes: 150
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          OUT="$HOME/$NIGHT/shard-$SHARD"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          rm -rf "$OUT" apps/ios/build/*.xcresult
+          mkdir -p "$OUT"
+          echo "Log and a failed shard's result bundle: $OUT" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Where render tests write their shots, which no one keeps here.
+          export TEST_RUNNER_{{ENV}}_SHOTS="$RUNNER_TEMP/out"
+          bun scripts/ios-nightly-shards.ts "$SHARD" 4 > "$RUNNER_TEMP/targets.txt"
+          args=()
+          while read -r target; do args+=("$target"); done < "$RUNNER_TEMP/targets.txt"
+          # A failed test runs once more: the simulator drops a tap now and
+          # then. The last job lists the ones that needed it.
+          bun ios:test "${args[@]}" -retry-tests-on-failure -test-iterations 2 2>&1 | tee "$OUT/suite.log"
+      - name: Keep the result bundle of a failed shard
+        if: failure()
+        run: |
+          for bundle in apps/ios/build/*.xcresult; do [ -e "$bundle" ] && mv "$bundle" "$OUT/"; done
+          echo "Result bundle: $OUT" >> "$GITHUB_STEP_SUMMARY"
+  report:
+    name: Nightly issue and tidy
+    needs: suite
+    if: always()
+    runs-on: [self-hosted, macOS, {{SLUG}}-ios]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: {{BUN}}
+      - name: Install dependencies
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          bun install --frozen-lockfile
+      - name: List the tests that needed a second try
+        run: |
+          {
+            echo "### Passed on the second try"
+            bun scripts/ios-nightly-results.ts shaky "$HOME/$NIGHT"/shard-*/suite.log
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Name the failed tests
+        if: needs.suite.result != 'success'
+        run: |
+          rm -f "$RUNNER_TEMP/failed.txt" "$RUNNER_TEMP/tail.txt"
+          bun scripts/ios-nightly-results.ts report "$HOME/$NIGHT"/shard-*/suite.log \
+            > "$RUNNER_TEMP/failed.txt" || true
+          for log in "$HOME/$NIGHT"/shard-*/suite.log; do
+            [ -f "$log" ] || continue
+            echo "== $(basename "$(dirname "$log")")"
+            tail -20 "$log"
+          done > "$RUNNER_TEMP/tail.txt"
+          cat "$RUNNER_TEMP/failed.txt"
+      - name: Open or update the nightly issue
+        # A cancelled night says nothing about main, nor does a branch's run.
+        if: github.ref == 'refs/heads/main' && needs.suite.result != 'cancelled'
+        uses: actions/github-script@v7
+        env:
+          OUTCOME: ${{ needs.suite.result }}
+        with:
+          # GitHub's API is down for a moment now and then.
+          retries: 5
+          script: |
+            const fs = require('node:fs');
+            const title = 'Nightly iPhone UI suite fails on main';
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const open = (
+              await github.rest.issues.listForRepo({
+                ...context.repo,
+                creator: 'github-actions[bot]',
+                per_page: 100,
+                state: 'open',
+              })
+            ).data.find((issue) => issue.title === title && !issue.pull_request);
+            if (process.env.OUTCOME === 'success') {
+              if (open) {
+                await github.rest.issues.createComment({
+                  ...context.repo,
+                  body: `Passing again on ${context.sha.slice(0, 7)} ([run](${run})).`,
+                  issue_number: open.number,
+                });
+                await github.rest.issues.update({
+                  ...context.repo,
+                  issue_number: open.number,
+                  state: 'closed',
+                });
+              }
+              return;
+            }
+            const read = (name) => {
+              try {
+                return fs.readFileSync(`${process.env.RUNNER_TEMP}/${name}`, 'utf8').trim();
+              } catch {
+                return '';
+              }
+            };
+            const failed = read('failed.txt');
+            const what = [
+              `Failed on main at ${context.sha.slice(0, 7)} ([run](${run})).`,
+              '',
+              failed || `No test was named as failed, so the build or the runner broke. The end of the log:\n\n\`\`\`\n${read('tail.txt')}\n\`\`\``,
+            ].join('\n');
+            // docs/agents/issues.md; scripts/test/issues.test.ts reads these lines.
+            const parts = [
+              '**Status:** Ready',
+              '**Runs in:** cloud and Mac',
+              '',
+              '## Problem',
+              '',
+              'The full iPhone UI suite fails on main, so a new break can hide behind this one.',
+              '',
+              '## What we know',
+              '',
+              `${what}`,
+              '',
+              'Each test failed twice in a row. Later nights that fail are added as comments.',
+              '',
+              '## Plan',
+              '',
+              '1. Read the assertion above, then `git log` for the screen it names since the last passing night.',
+              '2. Fix the app when the app is wrong, and the test only when the screen changed on purpose.',
+              '3. Run the class once with ios-ui.yml (`only_testing`: `{{APP}}UITests/<Class>`) or on the Mac with `bun ios:test -only-testing:{{APP}}UITests/<Class>`.',
+              '',
+              '## Done when',
+              '',
+              'The named tests pass in that run. The next passing night closes this issue by itself.',
+            ].join('\n');
+            if (open) {
+              await github.rest.issues.createComment({ ...context.repo, body: what, issue_number: open.number });
+            } else {
+              await github.rest.issues.create({
+                ...context.repo,
+                body: parts,
+                labels: ['bug', 'priority:p1', 'area:ci', 'area:ios'],
+                title,
+              });
+            }
+      - name: Tidy merged worktrees and old build folders
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun mac:cleanup

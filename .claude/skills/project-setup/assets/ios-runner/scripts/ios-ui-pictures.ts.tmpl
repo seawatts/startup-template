@@ -1,0 +1,111 @@
+// The pictures of an iPhone UI job, for a thread with no link to the Mac.
+// GitHub's artifact storage is off limits (one small pool for the account), so
+// ios-ui.yml prints them into a job log of its own as contact sheets, the way
+// the nightly prints its eval reports, and a thread reads them back out.
+//
+//   bun scripts/ios-ui-pictures.ts get <run id> [folder]   in a thread
+//   bun scripts/ios-ui-pictures.ts print <folder>          in the job
+//
+// Four captures a sheet, at most MAX_SHEETS of them; the full-size captures
+// stay on the Mac (docs/agents/ios-mac.md).
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chunk, orderCaptures, sheet } from './contact-sheet';
+import { gh, ghText, REPO } from './github';
+
+/** The most sheets a run prints: 48 captures, about 3 MB of log. */
+export const MAX_SHEETS = 12;
+/** Characters of base64 on one log line. */
+const LINE = 4000;
+// GitHub puts a timestamp before every line of a downloaded log.
+const STAMP = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z ?/;
+
+/** A picture as log lines. */
+export function encodePicture(name: string, bytes: Uint8Array): string[] {
+  const text = Buffer.from(bytes).toString('base64');
+  return [
+    `{{ENV}}-PICTURE-BEGIN ${name}`,
+    ...(text.match(new RegExp(`.{1,${LINE}}`, 'g')) ?? []),
+    `{{ENV}}-PICTURE-END ${name}`,
+  ];
+}
+
+/** Every whole picture a job log holds, by file name. */
+export function extractPictures(log: string): Map<string, Buffer> {
+  const pictures = new Map<string, Buffer>();
+  let name: string | undefined;
+  let lines: string[] = [];
+  for (const raw of log.split(/\r?\n/)) {
+    const line = raw.replace(STAMP, '');
+    const begin = line.match(/^{{ENV}}-PICTURE-BEGIN ([\w-]+\.webp)$/);
+    if (begin) {
+      name = begin[1];
+      lines = [];
+    } else if (name && line === `{{ENV}}-PICTURE-END ${name}`) {
+      pictures.set(name, Buffer.from(lines.join(''), 'base64'));
+      name = undefined;
+    } else if (name) lines.push(line);
+  }
+  return pictures;
+}
+
+async function print(folder: string): Promise<void> {
+  const captures = orderCaptures(
+    readdirSync(folder, { recursive: true })
+      .map(String)
+      // A failed run's result bundle sits beside the pictures.
+      .filter((name) => name.endsWith('.png') && !name.includes('.xcresult'))
+      .map((name) => join(folder, name)),
+  );
+  if (captures.length === 0) {
+    console.log('This run took no pictures.');
+    return;
+  }
+  const sheets = chunk(captures, 4);
+  const out = mkdtempSync(join(tmpdir(), '{{SLUG}}-pictures-'));
+  for (const [index, group] of sheets.slice(0, MAX_SHEETS).entries()) {
+    const name = `sheet-${index + 1}.webp`;
+    await sheet(group, join(out, name));
+    for (const line of encodePicture(name, readFileSync(join(out, name))))
+      console.log(line);
+  }
+  const shown = Math.min(captures.length, MAX_SHEETS * 4);
+  console.log(
+    `Printed ${shown} of ${captures.length} pictures. The rest and the full sizes are on the Mac in ${folder}.`,
+  );
+}
+
+async function get(runId: string, folder: string): Promise<void> {
+  const { jobs } = gh<{ jobs: { id: number; name: string }[] }>([
+    `${REPO}/actions/runs/${runId}/jobs`,
+  ]);
+  const job = jobs.find((each) => each.name === 'Print the pictures');
+  if (!job) throw new Error(`Run ${runId} has no pictures job.`);
+  const pictures = extractPictures(
+    ghText([`${REPO}/actions/jobs/${job.id}/logs`]),
+  );
+  if (pictures.size === 0) {
+    console.error(`Run ${runId} printed no pictures.`);
+    process.exit(1);
+  }
+  await mkdir(folder, { recursive: true });
+  for (const [name, bytes] of pictures) {
+    writeFileSync(join(folder, name), bytes);
+    console.log(join(folder, name));
+  }
+}
+
+if (import.meta.main) {
+  const [command, target, folder] = process.argv.slice(2);
+  if (command === 'print' && target) await print(target);
+  else if (command === 'get' && /^\d+$/.test(target ?? ''))
+    await get(target ?? '', folder ?? join('/tmp', `ios-ui-${target}`));
+  else {
+    console.error(
+      'Usage: bun scripts/ios-ui-pictures.ts get <run id> [folder] | print <folder>',
+    );
+    process.exit(1);
+  }
+}

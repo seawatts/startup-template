@@ -1,0 +1,269 @@
+/**
+ * Set a TestFlight build's "What to Test" note through the App Store Connect
+ * API (betaBuildLocalizations.whatsNew). The Mac's TestFlight agent runs it
+ * after each upload with the note from apps/ios/ci_scripts/what-to-test.sh;
+ * Xcode Cloud attaches its note by itself (ci_post_xcodebuild.sh).
+ *
+ *   scripts/agent-secrets.sh run -- bun scripts/testflight-notes.ts \
+ *     --build-number 202611281200 --file apps/ios/build/what-to-test-202611281200.txt
+ *
+ * The key is an App Store Connect API key from Infisical:
+ * APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID and
+ * APP_STORE_CONNECT_PRIVATE_KEY (the .p8 text). Without them it exits 3, so
+ * the agent logs the note and carries on. The build appears in the API a few
+ * minutes after the upload; this waits up to 30 minutes for it.
+ */
+import { createPrivateKey, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+export const API = 'https://api.appstoreconnect.apple.com/v1';
+export const BUNDLE_ID = '{{BUNDLE_ID}}';
+export const LOCALE = 'en-US';
+/** App Store Connect's limit for whatsNew. */
+export const MAX_NOTE = 4000;
+export const NO_KEY_EXIT = 3;
+
+const base64url = (value: Buffer | string) =>
+  Buffer.from(value).toString('base64url');
+
+/** The ES256 token App Store Connect takes, good for 20 minutes. */
+export function apiToken(
+  key: { keyId: string; issuerId: string; privateKey: string },
+  nowSeconds: number,
+): string {
+  const header = base64url(
+    JSON.stringify({ alg: 'ES256', kid: key.keyId, typ: 'JWT' }),
+  );
+  const payload = base64url(
+    JSON.stringify({
+      aud: 'appstoreconnect-v1',
+      exp: nowSeconds + 20 * 60,
+      iat: nowSeconds,
+      iss: key.issuerId,
+    }),
+  );
+  const signature = sign('sha256', Buffer.from(`${header}.${payload}`), {
+    dsaEncoding: 'ieee-p1363',
+    key: createPrivateKey(key.privateKey),
+  });
+  return `${header}.${payload}.${base64url(signature)}`;
+}
+
+/** Symbols App Store Connect refuses in a note, in words it takes. */
+const SYMBOL_WORDS: Record<string, string> = {
+  '←': 'from',
+  '→': 'to',
+  '✓': 'checkmark',
+  '✔': 'checkmark',
+  '✕': 'X',
+  '✖': 'X',
+  '✗': 'X',
+};
+
+/**
+ * App Store Connect refuses a whole note for one symbol it does not take
+ * (409 "contains invalid characters"), and a line stays in the notes for
+ * hours, so one ✓ in a commit subject once left every build without a note.
+ * Letters, digits, punctuation and spaces in any script are kept, with
+ * • and …; a known symbol becomes its word and any other is dropped.
+ */
+export function cleanNote(note: string): string {
+  return note
+    .replace(/[✓✔✕✖✗→←]/gu, (symbol) => SYMBOL_WORDS[symbol] ?? '')
+    .replace(/[^\p{L}\p{M}\p{N}\p{P}\p{Zs}\n$+<=>^`|~•…]/gu, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ +([,.;:!?])/g, '$1')
+    .replace(/^• +/gm, '• ')
+    .replace(/ +$/gm, '');
+}
+
+/** Trim a note to App Store Connect's limit on a line boundary. */
+export function fitNote(note: string): string {
+  const trimmed = cleanNote(note).trim();
+  if (trimmed.length <= MAX_NOTE) return trimmed;
+  const cut = trimmed.slice(0, MAX_NOTE - 2);
+  return `${cut.slice(0, cut.lastIndexOf('\n'))}\n…`;
+}
+
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+type Localization = {
+  id: string;
+  attributes: { locale: string; whatsNew?: string | null };
+};
+
+/** The en-US note on a build: its localization id and text, if any. */
+async function readNote(
+  fetch: Fetch,
+  headers: Record<string, string>,
+  buildId: string,
+) {
+  const list = await fetch(
+    `${API}/builds/${buildId}/betaBuildLocalizations?limit=50`,
+    { headers },
+  );
+  if (!list.ok) {
+    throw new Error(`listing notes failed: ${await describe(list)}`);
+  }
+  const { data } = (await list.json()) as { data: Localization[] };
+  return data.find((item) => item.attributes.locale === LOCALE);
+}
+
+/** A refused response in words: its status and Apple's own reason. */
+async function describe(response: Response): Promise<string> {
+  const text = await response.text().catch(() => '');
+  try {
+    const detail = (JSON.parse(text) as { errors?: { detail?: string }[] })
+      .errors?.[0]?.detail;
+    if (detail) return `${response.status} ${detail}`;
+  } catch {}
+  return String(response.status);
+}
+
+/**
+ * Set the note on a build, given its id. App Store Connect can make an empty
+ * en-US note on a new build while it processes, so a note listed as missing
+ * can exist by the time it is saved: a refused save reads the list again and
+ * tries again. Each try then reads the note back, so a save Apple accepted
+ * but did not keep is not reported as done.
+ */
+export async function setBuildNote(options: {
+  fetch: Fetch;
+  token: string;
+  buildId: string;
+  note: string;
+  tries?: number;
+  pauseMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}) {
+  const sleep =
+    options.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
+  const tries = options.tries ?? 5;
+  const headers = {
+    authorization: `Bearer ${options.token}`,
+    'content-type': 'application/json',
+  };
+  let whatsNew = fitNote(options.note);
+  let reason = '';
+  for (let attempt = 1; attempt <= tries; attempt++) {
+    if (attempt > 1) await sleep(options.pauseMs ?? 30_000);
+    const existing = await readNote(options.fetch, headers, options.buildId);
+    if (existing?.attributes.whatsNew === whatsNew) return;
+    const response = existing
+      ? await options.fetch(`${API}/betaBuildLocalizations/${existing.id}`, {
+          body: JSON.stringify({
+            data: {
+              attributes: { whatsNew },
+              id: existing.id,
+              type: 'betaBuildLocalizations',
+            },
+          }),
+          headers,
+          method: 'PATCH',
+        })
+      : await options.fetch(`${API}/betaBuildLocalizations`, {
+          body: JSON.stringify({
+            data: {
+              attributes: { locale: LOCALE, whatsNew },
+              relationships: {
+                build: { data: { id: options.buildId, type: 'builds' } },
+              },
+              type: 'betaBuildLocalizations',
+            },
+          }),
+          headers,
+          method: 'POST',
+        });
+    if (!response.ok) {
+      reason = `saving the note failed: ${await describe(response)}`;
+      // A symbol the cleaner did not know: Apple names it, so drop it.
+      const refused = /invalid characters:'\[(.*)\]'/.exec(reason)?.[1];
+      for (const symbol of refused?.split(', ') ?? []) {
+        if (symbol) whatsNew = whatsNew.replaceAll(symbol, '');
+      }
+      continue;
+    }
+    const saved = await readNote(options.fetch, headers, options.buildId);
+    if (saved?.attributes.whatsNew === whatsNew) return;
+    reason = 'the saved note did not read back';
+  }
+  throw new Error(reason);
+}
+
+/** Find the uploaded build by its number, waiting while Apple receives it. */
+export async function findBuild(options: {
+  fetch: Fetch;
+  token: () => string;
+  buildNumber: string;
+  waitMs: number;
+  pollMs: number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<string> {
+  const sleep =
+    options.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
+  const headers = () => ({ authorization: `Bearer ${options.token()}` });
+  const apps = await options.fetch(
+    `${API}/apps?filter[bundleId]=${BUNDLE_ID}&fields[apps]=bundleId`,
+    { headers: headers() },
+  );
+  if (!apps.ok) throw new Error(`finding the app failed: ${apps.status}`);
+  const appId = ((await apps.json()) as { data: { id: string }[] }).data[0]?.id;
+  if (!appId) throw new Error(`no App Store Connect app for ${BUNDLE_ID}`);
+  const deadline = Date.now() + options.waitMs;
+  for (;;) {
+    const builds = await options.fetch(
+      `${API}/builds?filter[app]=${appId}&filter[version]=${options.buildNumber}&limit=1`,
+      { headers: headers() },
+    );
+    if (!builds.ok)
+      throw new Error(`finding the build failed: ${builds.status}`);
+    const id = ((await builds.json()) as { data: { id: string }[] }).data[0]
+      ?.id;
+    if (id) return id;
+    if (Date.now() >= deadline) {
+      throw new Error(`build ${options.buildNumber} did not appear in time`);
+    }
+    await sleep(options.pollMs);
+  }
+}
+
+function argValue(args: string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+async function main(args: string[]) {
+  const buildNumber = argValue(args, '--build-number');
+  const file = argValue(args, '--file');
+  if (!buildNumber || !/^\d{1,18}$/.test(buildNumber) || !file) {
+    console.error(
+      'Usage: bun scripts/testflight-notes.ts --build-number <n> --file <note.txt>',
+    );
+    process.exit(2);
+  }
+  const keyId = process.env.APP_STORE_CONNECT_KEY_ID;
+  const issuerId = process.env.APP_STORE_CONNECT_ISSUER_ID;
+  const privateKey = process.env.APP_STORE_CONNECT_PRIVATE_KEY;
+  if (!keyId || !issuerId || !privateKey) {
+    console.error(
+      'No App Store Connect API key in the environment; the note was not set.',
+    );
+    process.exit(NO_KEY_EXIT);
+  }
+  const key = { issuerId, keyId, privateKey };
+  const token = () => apiToken(key, Math.floor(Date.now() / 1000));
+  const note = readFileSync(file, 'utf8');
+  const buildId = await findBuild({
+    buildNumber,
+    fetch,
+    pollMs: 30_000,
+    token,
+    waitMs: 30 * 60 * 1000,
+  });
+  await setBuildNote({ buildId, fetch, note, token: token() });
+  console.log(`Set What to Test on build ${buildNumber}.`);
+}
+
+if (import.meta.main) {
+  await main(process.argv.slice(2));
+}

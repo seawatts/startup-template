@@ -1,0 +1,690 @@
+/**
+ * The Mac's TestFlight agent: when {{OWNER}}'s Mac is on, it builds the latest
+ * `main` and uploads it to internal TestFlight, so a merge reaches the phone
+ * without spending Xcode Cloud hours. Xcode Cloud's nightly build is the
+ * backup for nights the Mac was off (docs/agents/ios-mac.md, TestFlight).
+ *
+ *   bun scripts/ios-testflight-mac.ts run       # one pass (what launchd runs)
+ *   bun scripts/ios-testflight-mac.ts install   # install the launchd agent
+ *   bun scripts/ios-testflight-mac.ts uninstall
+ *
+ * A pass keeps going until main has nothing newer: a merge that lands during
+ * an upload is built right after it, and a build's note (which waits for
+ * Apple to list it) is set beside the next build, never before it. launchd
+ * starts no second copy while one runs, so waiting for either used to leave a
+ * merge for a later 10-minute pass.
+ *
+ * Run it from a clean clone used only for releases
+ * (~/{{MAC_CHECKOUT}}-release): a pass checks out origin/main
+ * there. After an upload it moves the tag `testflight-uploaded` to the built
+ * commit and pushes it; Xcode Cloud's post-clone script skips a night when
+ * that tag already holds the latest iPhone change.
+ *
+ * Each upload gets a "What to Test" note: this build's iPhone changes and
+ * each of the few builds before it (from app-sizes.tsv), newest first
+ * (apps/ios/ci_scripts/what-to-test.sh), set through the App
+ * Store Connect API by scripts/testflight-notes.ts with the key from
+ * Infisical (scripts/agent-secrets.sh, local sign-in). A missing key or a
+ * failed call is logged with the note and never fails the pass. The archive
+ * and upload sign in with the same key (buildCommand), not Xcode's account.
+ *
+ * Each upload also records the app's size (the .app inside the archive, the
+ * watch app and widgets included, debug symbols left out) in
+ * apps/ios/build/app-sizes.tsv and the log, and logs a warning when one build
+ * grows more than SIZE_JUMP or the app passes SIZE_LIMIT_BYTES.
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { isClosedVersion } from './app-store-version';
+import { defaultBuildNumber, ERROR_FILE } from './ios-release';
+import { FAILED_TAG } from './release/failed-upload';
+
+export const TAG = 'testflight-uploaded';
+export const LABEL = '{{SLUG}}.testflight';
+export const IOS_PATH = 'apps/ios';
+/** How often launchd starts a pass while the Mac is awake. */
+export const INTERVAL_SECONDS = 600;
+/** How often a pass that only waits for a note looks for a newer merge. */
+export const RECHECK_MS = 20 * 1000;
+/** A build that holds the lock this long is stuck (an archive and upload
+ * take about 15 minutes; each build renews the lock), so the next pass takes
+ * the lock over. */
+export const STALE_LOCK_MS = 3 * 60 * 60 * 1000;
+
+/** The pass's lock: a folder holding the pid of the pass that made it. */
+export const LOCK = join(IOS_PATH, 'build', '.testflight-lock');
+
+/**
+ * Whether the next pass may take the lock over: its holder died (a killed
+ * pass never reaches its cleanup, as when a reinstall's `launchctl bootout`
+ * stops an archive, which would leave the lock blocking every later build),
+ * or it has held the lock longer than any real pass takes.
+ */
+export function lockIsStale(
+  lockMtimeMs: number,
+  nowMs: number,
+  holderAlive: boolean | null = null,
+) {
+  if (holderAlive === false) return true;
+  return nowMs - lockMtimeMs > STALE_LOCK_MS;
+}
+
+/** Whether a process is alive; signal 0 only asks. */
+export function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** The live pass holding the lock, if any. */
+function lockHolder(): number | null {
+  try {
+    const pid = Number(readFileSync(join(LOCK, 'pid'), 'utf8').trim());
+    return Number.isInteger(pid) && pid > 0 && processAlive(pid) ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function holderAlive(): boolean | null {
+  if (!existsSync(join(LOCK, 'pid'))) return null;
+  return lockHolder() !== null;
+}
+
+export type Decision =
+  | { kind: 'current' }
+  | { kind: 'failed-before'; commit: string }
+  | { kind: 'build'; commit: string };
+
+/**
+ * Whether to build: `head` is origin/main, `uploadedHasLatest` says whether
+ * the uploaded tag already contains the newest commit under apps/ios, and
+ * `failedCommit` is the last head whose build failed (not retried until main
+ * moves).
+ */
+export function decide(input: {
+  head: string;
+  uploadedHasLatest: boolean;
+  failedCommit: string | null;
+}): Decision {
+  if (input.uploadedHasLatest) return { kind: 'current' };
+  if (input.failedCommit === input.head) {
+    return { commit: input.head, kind: 'failed-before' };
+  }
+  return { commit: input.head, kind: 'build' };
+}
+
+/**
+ * The launchd agent: a pass at login and every ten minutes while awake.
+ * Interactive because launchd holds back any other agent's CPU and disk, so an
+ * archive took 4 minutes on a quiet Mac and up to 25 beside test runs
+ *.
+ */
+export function launchAgentPlist(options: {
+  repo: string;
+  bun: string;
+  path: string;
+  log: string;
+  /** More environment for the agent, such as the Infisical project id. */
+  env?: Record<string, string>;
+}): string {
+  const xml = (value: string) =>
+    value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>${LABEL}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>${xml(options.bun)}</string>
+		<string>scripts/ios-testflight-mac.ts</string>
+		<string>run</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>${xml(options.repo)}</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>${xml(options.path)}</string>
+${Object.entries(options.env ?? {})
+  .map(
+    ([name, value]) =>
+      `\t\t<key>${xml(name)}</key>\n\t\t<string>${xml(value)}</string>\n`,
+  )
+  .join('')}	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>${INTERVAL_SECONDS}</integer>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>StandardOutPath</key>
+	<string>${xml(options.log)}</string>
+	<key>StandardErrorPath</key>
+	<string>${xml(options.log)}</string>
+</dict>
+</plist>
+`;
+}
+
+// Unattended: git must never wait on a person. A global `tag.gpgSign`
+// turned the plain tag below into a signed one that opened an editor for its
+// message and held the lock all night. No editor, no prompt, and a
+// time limit on every call.
+const unattended = {
+  ...process.env,
+  GIT_EDITOR: 'false',
+  GIT_SEQUENCE_EDITOR: 'false',
+  GIT_TERMINAL_PROMPT: '0',
+};
+
+function git(args: string[], allowFailure = false): string {
+  const result = spawnSync(
+    'git',
+    ['-c', 'tag.gpgSign=false', '-c', 'commit.gpgSign=false', ...args],
+    { encoding: 'utf8', env: unattended, timeout: 10 * 60 * 1000 },
+  );
+  if (result.status !== 0 && !allowFailure) {
+    throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
+  }
+  return result.status === 0 ? result.stdout.trim() : '';
+}
+
+/** `git log` over the commits that change the app itself, not its tests,
+ * store pictures or build scripts (app-changes.sh). */
+function appChanges(args: string[]): string {
+  const script = join(IOS_PATH, 'ci_scripts/app-changes.sh');
+  const result = spawnSync('sh', [script, ...args], {
+    encoding: 'utf8',
+    env: unattended,
+    timeout: 10 * 60 * 1000,
+  });
+  if (result.status !== 0)
+    throw new Error(`${script} failed: ${failureReason(result)}`);
+  return result.stdout.trim();
+}
+
+function log(message: string) {
+  console.log(`${new Date().toISOString()} ${message}`);
+}
+
+/** How one look at main ended. */
+export type Outcome = 'uploaded' | 'current' | 'failed';
+
+/**
+ * Builds until main has nothing newer. `build` looks at main once and uploads
+ * it when it is newer, handing back the note still being set. While a note is
+ * pending it keeps looking, since launchd starts no other pass meanwhile.
+ */
+export async function drain(
+  build: () => { outcome: Outcome; note?: Promise<void> },
+  pause: () => Promise<void> = () =>
+    new Promise((resolve) => setTimeout(resolve, RECHECK_MS)),
+): Promise<Outcome> {
+  const notes = new Set<Promise<void>>();
+  for (;;) {
+    const { outcome, note } = build();
+    if (note) {
+      const kept: Promise<void> = note.finally(() => notes.delete(kept));
+      notes.add(kept);
+    }
+    if (outcome === 'uploaded') continue;
+    if (notes.size === 0) return outcome;
+    await Promise.race([pause(), Promise.all(notes)]);
+  }
+}
+
+async function run() {
+  const stateDir = join(IOS_PATH, 'build');
+  mkdirSync(stateDir, { recursive: true });
+  if (
+    existsSync(LOCK) &&
+    lockIsStale(statSync(LOCK).mtimeMs, Date.now(), holderAlive())
+  ) {
+    log('The pass holding the lock is gone or stuck; taking it over.');
+    rmSync(LOCK, { force: true, recursive: true });
+  }
+  try {
+    mkdirSync(LOCK);
+    writeFileSync(join(LOCK, 'pid'), `${process.pid}\n`);
+  } catch {
+    log('Another pass is running; nothing to do.');
+    return;
+  }
+  let said = '';
+  // A pass that waits for a note looks at main every few seconds: say each
+  // finding once.
+  const sayOnce = (message: string) => {
+    if (message !== said) log(message);
+    said = message;
+  };
+  try {
+    await drain(() => buildLatest(stateDir, sayOnce));
+  } finally {
+    rmSync(LOCK, { force: true, recursive: true });
+  }
+}
+
+/** One look at main: archives and uploads it when TestFlight lacks its
+ * newest iPhone change. */
+function buildLatest(
+  stateDir: string,
+  sayOnce: (message: string) => void,
+): { outcome: Outcome; note?: Promise<void> } {
+  const failedFile = join(stateDir, 'testflight-failed');
+  utimesSync(LOCK, new Date(), new Date());
+  if (git(['status', '--porcelain', '--untracked-files=no'])) {
+    sayOnce('This clone has local changes; it must be a clean release clone.');
+    process.exitCode = 1;
+    return { outcome: 'failed' };
+  }
+  git(['fetch', '--quiet', 'origin', 'main']);
+  git(
+    [
+      'fetch',
+      '--quiet',
+      '--force',
+      'origin',
+      `+refs/tags/${TAG}:refs/tags/${TAG}`,
+    ],
+    true,
+  );
+  const head = git(['rev-parse', 'origin/main']);
+  const [latestIos = '', newestChange = ''] = appChanges([
+    '-1',
+    '--format=%H%n%s',
+    'origin/main',
+  ]).split('\n');
+  const hasTag =
+    git(['rev-parse', '--verify', '--quiet', `refs/tags/${TAG}`], true) !== '';
+  const uploadedHasLatest =
+    hasTag &&
+    spawnSync('git', ['merge-base', '--is-ancestor', latestIos, TAG], {
+      env: unattended,
+    }).status === 0;
+  const failedCommit = existsSync(failedFile)
+    ? readFileSync(failedFile, 'utf8').trim()
+    : null;
+  const decision = decide({ failedCommit, head, uploadedHasLatest });
+  const previous = hasTag ? git(['rev-parse', `refs/tags/${TAG}`]) : '';
+  if (decision.kind === 'current') {
+    sayOnce(
+      `TestFlight already has the latest iPhone change (${latestIos.slice(0, 7)}).`,
+    );
+    return { outcome: 'current' };
+  }
+  if (decision.kind === 'failed-before') {
+    sayOnce(
+      `The build of ${head.slice(0, 7)} failed before; waiting for main to move.`,
+    );
+    return { outcome: 'failed' };
+  }
+  git(['checkout', '--quiet', '--detach', '--force', head]);
+  const buildNumber = defaultBuildNumber(new Date());
+  log(`Building ${head.slice(0, 7)} as ${buildNumber} for TestFlight.`);
+  const build = spawnSync(
+    ...buildCommand(buildNumber, process.env.{{ENV}}_AGENTS_INFISICAL_PROJECT),
+    { env: { ...unattended, {{ENV}}_AGENTS_AUTH: 'local' }, stdio: 'inherit' },
+  );
+  if (build.status !== 0) {
+    const reason = existsSync(ERROR_FILE)
+      ? readFileSync(ERROR_FILE, 'utf8').trim()
+      : 'the build did not start';
+    // Apple approved the version while this built: the next pass builds the
+    // version after it, so this commit is worth another try.
+    if (!isClosedVersion(reason)) writeFileSync(failedFile, `${head}\n`);
+    log(`Build or upload of ${head.slice(0, 7)} failed: ${reason}`);
+    git(['tag', '--force', '--annotate', '-m', reason, FAILED_TAG, head], true);
+    git(
+      ['push', '--quiet', '--force', 'origin', `refs/tags/${FAILED_TAG}`],
+      true,
+    );
+    process.exitCode = 1;
+    return { outcome: 'failed' };
+  }
+  rmSync(failedFile, { force: true });
+  git(['tag', '--force', TAG, head]);
+  git(['push', '--quiet', '--force', 'origin', `refs/tags/${TAG}`]);
+  log(`Uploaded ${head.slice(0, 7)} and moved ${TAG}.`);
+  if (git(['ls-remote', '--tags', 'origin', FAILED_TAG], true))
+    git(['push', '--quiet', 'origin', `:refs/tags/${FAILED_TAG}`], true);
+  recordSize({ buildNumber, head, stateDir });
+  return {
+    note: setNote({ buildNumber, head, newestChange, previous, stateDir }),
+    outcome: 'uploaded',
+  };
+}
+
+/**
+ * The archive-and-upload command. With the agents' Infisical project set it
+ * runs through scripts/agent-secrets.sh (local sign-in), so xcodebuild signs
+ * in with the App Store Connect key instead of Xcode's Apple Account, whose
+ * session runs out on its own (uploads then fail until someone signs in again). Without it, Xcode's account is used as before.
+ */
+export function buildCommand(
+  buildNumber: string,
+  agentsProject: string | undefined,
+  bun = process.execPath,
+): [string, string[]] {
+  const release = [
+    'scripts/ios-release.ts',
+    '--upload',
+    '--build-number',
+    buildNumber,
+  ];
+  if (!agentsProject) return [bun, release];
+  return ['scripts/agent-secrets.sh', ['run', '--', bun, ...release]];
+}
+
+/** Where each upload's app size goes, one line per build. */
+export const SIZES_FILE = 'app-sizes.tsv';
+export const APP_IN_ARCHIVE =
+  '{{APP}}.xcarchive/Products/Applications/{{APP}}.app';
+/** One build growing by more than this share is worth a look. */
+export const SIZE_JUMP = 0.2;
+/** Past this the app is no longer small. */
+export const SIZE_LIMIT_BYTES = 30 * 1024 * 1024;
+
+/** Total bytes of every file under a folder. */
+export function folderBytes(path: string): number {
+  let total = 0;
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) total += folderBytes(child);
+    else if (entry.isFile()) total += statSync(child).size;
+  }
+  return total;
+}
+
+export function megabytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** The log line for a build's size, and whether it needs a look. */
+export function sizeReport(
+  previous: number | null,
+  current: number,
+): { line: string; warn: boolean } {
+  const change =
+    previous && previous > 0 ? (current - previous) / previous : null;
+  const jump = change !== null && change > SIZE_JUMP;
+  const big = current > SIZE_LIMIT_BYTES;
+  const delta =
+    change === null
+      ? ''
+      : ` (${change >= 0 ? '+' : ''}${(change * 100).toFixed(1)}% since the last upload)`;
+  const notes = [
+    jump ? `grew more than ${SIZE_JUMP * 100}% in one build` : '',
+    big ? `is over ${megabytes(SIZE_LIMIT_BYTES)}` : '',
+  ].filter(Boolean);
+  return {
+    line: `${notes.length ? `Warning: the app ${notes.join(' and ')}. ` : ''}App size ${megabytes(current)}${delta}.`,
+    warn: notes.length > 0,
+  };
+}
+
+/** The last recorded size in app-sizes.tsv, or null. */
+export function lastSize(tsv: string): number | null {
+  const lines = tsv.trim().split('\n').filter(Boolean);
+  const bytes = Number(lines.at(-1)?.split('\t')[2]);
+  return Number.isFinite(bytes) && bytes > 0 ? bytes : null;
+}
+
+function recordSize(input: {
+  buildNumber: string;
+  head: string;
+  stateDir: string;
+}) {
+  try {
+    const app = join(input.stateDir, APP_IN_ARCHIVE);
+    if (!existsSync(app)) {
+      log(`No app at ${app}; size not recorded.`);
+      return;
+    }
+    const bytes = folderBytes(app);
+    const file = join(input.stateDir, SIZES_FILE);
+    const previous = existsSync(file)
+      ? lastSize(readFileSync(file, 'utf8'))
+      : null;
+    appendFileSync(
+      file,
+      `${input.buildNumber}\t${input.head.slice(0, 7)}\t${bytes}\n`,
+    );
+    log(sizeReport(previous, bytes).line);
+  } catch (error) {
+    log(`Could not record the app size: ${String(error)}`);
+  }
+}
+
+/** The note step's file, one per build: two notes can be pending at once. */
+export function noteFile(buildNumber: string): string {
+  return `what-to-test-${buildNumber}.txt`;
+}
+
+/**
+ * Why a note step failed, in words: a timeout or a signal leaves stderr
+ * empty, which once read as a blank error and left a build with no note.
+ */
+export function failureReason(result: {
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  stderr?: string | null;
+  error?: Error;
+}): string {
+  const stderr = result.stderr?.trim();
+  if (
+    result.error &&
+    'code' in result.error &&
+    result.error.code === 'ETIMEDOUT'
+  )
+    return `timed out${stderr ? `: ${stderr}` : ''}`;
+  if (result.signal)
+    return `stopped by ${result.signal}${stderr ? `: ${stderr}` : ''}`;
+  return stderr || `exit ${result.status}`;
+}
+
+/** The note when what-to-test.sh fails twice: it still names the newest
+ * change, read before the build started. */
+export function fallbackNote(head: string, newestChange: string): string {
+  const change = newestChange
+    .replace(/^[a-z]+(\([^)]*\))?!?: /, '')
+    .replace(/ *\(#\d+\)/g, '')
+    .replace(/^[a-z](?![A-Z])/, (letter) => letter.toUpperCase());
+  return `Newest change in this build\n• ${change}\n\nBuilt from main at ${head.slice(0, 7)}.\n`;
+}
+
+/**
+ * Write the note: the full per-build note first, then once more without the
+ * upload ledger (fewer git calls), then a short fallback, so every build
+ * gets one.
+ */
+export function writeNote(
+  input: {
+    head: string;
+    newestChange: string;
+    previous: string;
+    stateDir: string;
+  },
+  runScript: (env: Record<string, string | undefined>) => {
+    status: number | null;
+    signal: NodeJS.Signals | null;
+    stdout: string;
+    stderr: string;
+    error?: Error;
+  },
+  report: (message: string) => void = log,
+): string {
+  const tries: [string, Record<string, string | undefined>][] = [
+    ['', { {{ENV}}_NOTES_BUILDS: join(input.stateDir, SIZES_FILE) }],
+    [' without the upload ledger', { {{ENV}}_NOTES_BUILDS: '' }],
+  ];
+  for (const [label, env] of tries) {
+    const result = runScript(env);
+    if (result.status === 0 && result.stdout.trim()) return result.stdout;
+    report(
+      `Could not write the What to Test note${label}: ${failureReason(result)}`,
+    );
+  }
+  report('Using the short fallback note.');
+  return fallbackNote(input.head, input.newestChange);
+}
+
+/**
+ * Writes the note now, from this build's checkout, and sets it on the build
+ * in the background: Apple takes a few minutes to list a new build.
+ */
+function setNote(input: {
+  buildNumber: string;
+  head: string;
+  newestChange: string;
+  previous: string;
+  stateDir: string;
+}): Promise<void> {
+  const text = writeNote(input, (env) =>
+    spawnSync(
+      'sh',
+      [
+        join(IOS_PATH, 'ci_scripts/what-to-test.sh'),
+        input.previous,
+        input.head,
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...unattended, ...env },
+        // Git on a Mac busy archiving can be slow; a minute once cut a note.
+        timeout: 5 * 60 * 1000,
+      },
+    ),
+  );
+  const file = join(input.stateDir, noteFile(input.buildNumber));
+  writeFileSync(file, text);
+  log(`What to Test for ${input.buildNumber}:\n${text.trim()}`);
+  const set = spawn(
+    'scripts/agent-secrets.sh',
+    [
+      'run',
+      '--',
+      process.execPath,
+      'scripts/testflight-notes.ts',
+      '--build-number',
+      input.buildNumber,
+      '--file',
+      file,
+    ],
+    {
+      env: { ...unattended, {{ENV}}_AGENTS_AUTH: 'local' },
+      stdio: 'inherit',
+      timeout: 40 * 60 * 1000,
+    },
+  );
+  return new Promise((resolve) => {
+    let ended = false;
+    const end = (ok: boolean) => {
+      if (ended) return;
+      ended = true;
+      if (ok) rmSync(file, { force: true });
+      else
+        log(
+          `The note was not set on ${input.buildNumber}; paste it in App Store Connect from ${file} if it matters.`,
+        );
+      resolve();
+    };
+    set.on('error', () => end(false));
+    set.on('close', (code) => end(code === 0));
+  });
+}
+
+function agentPath() {
+  return join(homedir(), 'Library/LaunchAgents', `${LABEL}.plist`);
+}
+
+/** Reinstalling or removing the agent stops a running pass mid-upload, so
+ * both wait for it to finish instead. */
+function refuseWhileBuilding() {
+  const pid = lockHolder();
+  if (pid === null) return;
+  console.error(
+    `A TestFlight pass is building (pid ${pid}); run this again when it finishes.`,
+  );
+  process.exit(1);
+}
+
+function install() {
+  refuseWhileBuilding();
+  const plist = launchAgentPlist({
+    bun: process.execPath,
+    // The note step signs in to Infisical locally (scripts/agent-secrets.sh);
+    // the project id is not a secret and stays on this Mac.
+    env: process.env.{{ENV}}_AGENTS_INFISICAL_PROJECT
+      ? {
+          {{ENV}}_AGENTS_AUTH: 'local',
+          {{ENV}}_AGENTS_INFISICAL_PROJECT:
+            process.env.{{ENV}}_AGENTS_INFISICAL_PROJECT,
+        }
+      : undefined,
+    log: join(homedir(), 'Library/Logs/{{SLUG}}-testflight.log'),
+    path: [
+      dirname(process.execPath),
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      '/usr/bin',
+      '/bin',
+      '/usr/sbin',
+      '/sbin',
+    ].join(':'),
+    repo: process.cwd(),
+  });
+  const target = agentPath();
+  mkdirSync(dirname(target), { recursive: true });
+  spawnSync('launchctl', ['bootout', `gui/${process.getuid?.()}`, target]);
+  writeFileSync(target, plist);
+  const loaded = spawnSync(
+    'launchctl',
+    ['bootstrap', `gui/${process.getuid?.()}`, target],
+    {
+      stdio: 'inherit',
+    },
+  );
+  if (loaded.status !== 0) process.exit(loaded.status ?? 1);
+  console.log(
+    `Installed ${target}; it runs every ${INTERVAL_SECONDS / 60} minutes while the Mac is awake.`,
+  );
+}
+
+function uninstall() {
+  refuseWhileBuilding();
+  const target = agentPath();
+  spawnSync('launchctl', ['bootout', `gui/${process.getuid?.()}`, target]);
+  rmSync(target, { force: true });
+  console.log(`Removed ${target}.`);
+}
+
+if (import.meta.main) {
+  const command = process.argv[2];
+  if (command === 'run') await run();
+  else if (command === 'install') install();
+  else if (command === 'uninstall') uninstall();
+  else {
+    console.error(
+      'Usage: bun scripts/ios-testflight-mac.ts run|install|uninstall',
+    );
+    process.exit(2);
+  }
+}

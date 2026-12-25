@@ -1,0 +1,125 @@
+// Xcode Cloud's post-clone script (docs/agents/ios-mac.md, TestFlight):
+// it generates the uncommitted Xcode project, and the nightly workflow stops
+// early on a night with no iPhone change so it stays inside the free hours.
+import { expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const ROOT = join(import.meta.dir, '../..');
+const SCRIPT = join(ROOT, 'apps/ios/ci_scripts/ci_post_clone.sh');
+
+function git(cwd: string, args: string[], env: Record<string, string> = {}) {
+  const result = spawnSync('git', ['-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+  if (result.status !== 0) throw new Error(result.stderr);
+}
+
+/** A clone with one commit under apps/ios dated `iosDate`, and a fake xcodegen. */
+function fixture(iosDate: string, file = 'apps/ios/project.yml') {
+  const repo = mkdtempSync(join(tmpdir(), 'xcode-cloud-'));
+  const bin = join(repo, '.bin');
+  mkdirSync(join(repo, 'apps/ios'), { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'xcodegen'),
+    '#!/bin/sh\necho generated > "$PWD/generated.txt"\n',
+  );
+  chmodSync(join(bin, 'xcodegen'), 0o755);
+  writeFileSync(join(repo, '.gitignore'), '.bin/\napps/ios/generated.txt\n');
+  mkdirSync(join(repo, file, '..'), { recursive: true });
+  writeFileSync(join(repo, file), 'name: {{APP}}\n');
+  git(repo, ['init', '-q']);
+  git(repo, ['add', '.']);
+  const dated = { GIT_AUTHOR_DATE: iosDate, GIT_COMMITTER_DATE: iosDate };
+  git(
+    repo,
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      'commit',
+      '-qm',
+      'ios',
+    ],
+    dated,
+  );
+  return { bin, repo };
+}
+
+function run(repo: string, bin: string, workflow: string) {
+  return spawnSync('sh', [SCRIPT], {
+    encoding: 'utf8',
+    env: {
+      CI_PRIMARY_REPOSITORY_PATH: repo,
+      CI_WORKFLOW: workflow,
+      PATH: `${bin}:${process.env.PATH}`,
+    },
+  });
+}
+
+const generated = (repo: string) => {
+  try {
+    return statSync(join(repo, 'apps/ios/generated.txt')).isFile();
+  } catch {
+    return false;
+  }
+};
+
+test('the script is executable, as Xcode Cloud requires', () => {
+  expect(statSync(SCRIPT).mode & 0o111).not.toBe(0);
+});
+
+test('the nightly build generates the project when apps/ios changed today', () => {
+  const { repo, bin } = fixture(new Date().toISOString());
+  const result = run(repo, bin, 'Nightly TestFlight');
+  expect(result.status).toBe(0);
+  expect(generated(repo)).toBe(true);
+});
+
+test('the nightly build stops early when apps/ios has not changed in a day', () => {
+  const twoDaysAgo = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+  const { repo, bin } = fixture(twoDaysAgo);
+  const result = run(repo, bin, 'Nightly TestFlight');
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain('skipping');
+  expect(generated(repo)).toBe(false);
+});
+
+test('the nightly build stops early when only iPhone tests changed', () => {
+  const { repo, bin } = fixture(
+    new Date().toISOString(),
+    'apps/ios/UITests/AppStoreShotsUITests.swift',
+  );
+  const result = run(repo, bin, 'Nightly TestFlight');
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain('skipping');
+});
+
+test('any other workflow always builds', () => {
+  const twoDaysAgo = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+  const { repo, bin } = fixture(twoDaysAgo);
+  const result = run(repo, bin, 'Manual TestFlight');
+  expect(result.status).toBe(0);
+  expect(generated(repo)).toBe(true);
+});
+
+test('the nightly build stops early when the Mac already uploaded the latest change', () => {
+  const { repo, bin } = fixture(new Date().toISOString());
+  git(repo, ['tag', 'testflight-uploaded']);
+  const result = run(repo, bin, 'Nightly TestFlight');
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain('already uploaded');
+  expect(generated(repo)).toBe(false);
+});

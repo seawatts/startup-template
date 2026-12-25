@@ -1,0 +1,35 @@
+---
+name: weekly-triage
+description: Cleans up {{APP}}'s backlog and walks the product looking for what to improve. Use for the weekly triage run, or when asked what to work on next.
+---
+
+# Weekly triage
+
+Goal: an honest backlog and a short list of what to do next. Steps 1 and 2 only read.
+
+## 1. Backlog
+
+Read project memory, open pull requests and every open issue. For each issue decide:
+
+- **Not ready:** `bun issues:check` lists what is missing. Fill it in from the code and memory so nobody researches it twice.
+- **Shipped but open:** look in `git log --grep` and merged pull requests. Read the comments first; some wait for a step only {{OWNER}} can take. Close with what finished it.
+- **Obsolete or wrong priority:** close as not planned with the reason, or relabel. P1 is the main flow, sign-in, privacy, security and anything broken.
+- **Every p0:** is it still true and still blocking?
+- **Keys that expire** within three weeks go at the top of the report.
+
+## 2. Walk the product
+
+Run the app locally with demo data, never a real account. As a visitor, a new customer and a regular one: at 390px and 1440px, in light and dark. Look for dead ends, clipped text, page-blocking loaders, console errors, empty states with no next step, and copy that promises more than the product does.
+{{#IOS}}
+Read the latest nightly screenshots for the iPhone app, and check Apple's developer news for a change that affects it.
+{{/IOS}}
+
+## 3. Act
+
+- Close, relabel and file, each with a one-line reason. Group findings by the files they touch, so one thread owns one area.
+- Ask {{OWNER}} before moving a whole area's priority, or for anything touching production, billing or privacy.
+- Leave the burn-down a full queue: every issue it may take is `Ready` and passes `bun issues:check`. Finish or close any draft it left.
+
+## 4. Report
+
+Under 15 lines: what changed in the backlog, the two or three things worth doing next and why, and what waits on {{OWNER}}.

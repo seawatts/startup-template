@@ -1,0 +1,16 @@
+// Shared build settings for every {{APP}} target. project.yml names this file
+// under configFiles for Debug and Release, and sets none of these itself.
+
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM = {{APPLE_TEAM}}
+
+// The simulator needs no team; sign to run locally.
+CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = -
+CODE_SIGNING_REQUIRED[sdk=iphonesimulator*] = NO
+CODE_SIGN_IDENTITY[sdk=watchsimulator*] = -
+CODE_SIGNING_REQUIRED[sdk=watchsimulator*] = NO
+
+#include? "Local.xcconfig"

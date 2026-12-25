@@ -1,0 +1,14 @@
+# iPhone release files
+
+`export-options.plist` exports an App Store Connect build to `apps/ios/build/export`. It never uploads. It signs with team {{APPLE_TEAM}}, the Apple Developer team that owns the registered app id `{{BUNDLE_ID}}`.
+
+On the Mac that signs builds:
+
+```sh
+bun ios:archive --dry-run   # print the commands
+bun ios:archive             # xcodegen, archive, export
+```
+
+The Mac's TestFlight agent and Xcode Cloud's nightly backup upload `main` to internal TestFlight by themselves ([releases](../../../docs/agents/ios-mac.md#testflight)); a build by hand is for when that is not enough. Upload the exported `.ipa` with Xcode Organizer or Transporter. That, registering further bundle ids, creating the App Store Connect record, external TestFlight and App Review are {{OWNER}}'s steps.
+
+Identities: every app and extension in `project.yml` needs its App ID registered in the team (with App Groups and `group.{{BUNDLE_ID}}` where it uses the group) before a build that includes it, or every TestFlight archive fails to sign. `REGISTERED_BUNDLE_IDS` in `scripts/ios-release.ts` lists the registered ids, and `scripts/ios-release.test.ts` fails when a shipping target is missing from it. Every bundle carries its own `PrivacyInfo.xcprivacy`, and `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `NO`.

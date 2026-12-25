@@ -1,0 +1,859 @@
+// The iPhone app's commands, run on a Mac with Xcode 26 and XcodeGen:
+//   bun ios:generate   write {{APP}}.xcodeproj from project.yml
+//   bun ios:build      build scheme {{APP}} for the simulator, signed ad hoc
+//   bun ios:compile    compile the app and its tests, run nothing, and list
+//                      the compile errors
+//   bun ios:test       run the unit and UI tests on the simulator
+//   bun ios:run        build, install and launch on the simulator
+//   bun ios:kit        swift test the {{APP}}Kit package (also works on Linux)
+//   bun ios:figures <dir> [test...]   run FiguresUITests, or only
+//                      the tests named ({{APP}}UITests/<Class>/<test>), and write each
+//                      attached screen to <dir> as <name>-light.png and
+//                      <name>-dark.png (the pictures on public pages)
+//   bun ios:store-shots <dir>   run AppStoreShotsUITests on an iPhone 17
+//                      Pro Max and write each screen to <dir> as
+//                      store-<n>-<name>.png
+//   bun ios:watch      build scheme {{APP}}Watch for the watch simulator
+//   bun ios:watch-test run the watch's UI tests on the watch simulator
+//   bun ios:watch-figures <dir>   run the watch's UI tour and write each
+//                      attached screen to <dir> as <name>.png
+//   bun ios:record <dir> <test...>   record the simulator's screen while
+//                      each named UI test runs ({{APP}}UITests/<Class>/<test>)
+//                      and write <dir>/<test>.mp4, one video per test
+//   bun ios:shots <topic> <dir>   copy the PNGs in <dir> to the main
+//                      checkout's .review-shots/<topic>/, where the thread
+//                      reads them with its folder tools (no git push)
+//   bun ios:status     who holds the Mac's simulator lock, what is booted
+//   bun ios:cleanup    shut down the queue's simulators and their clones
+//                      (--force: every simulator, and a held lock)
+//   bun ios:locked -- <command...>   run any other simulator or Xcode
+//                      command in the same queue
+// IOS_SIMULATOR picks the device (default "iPhone 17"); WATCH_SIMULATOR the
+// watch (default "Apple Watch Series 11 (46mm)").
+//
+// Everything that builds or boots waits for one of the Mac's lanes
+// (simulator-queue.ts), copies this worktree's apps/ios into that lane's fixed
+// checkout and builds there, on the lane's own simulator by UDID, and shuts
+// only that one down when it ends, so threads never stop each other's
+// simulators and every build starts warm. Results and screenshots land in
+// this worktree's apps/ios/build. Arguments
+// after build, test and watch-test go to xcodebuild, for example
+// `bun ios:test -only-testing:{{APP}}UITests/HomeUITests`.
+import { appendFileSync, existsSync } from 'node:fs';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import {
+  acquire,
+  cleanup,
+  queueDevice,
+  status,
+  syncToLane,
+} from './simulator-queue';
+
+/** apps/ios of the worktree that ran the command. */
+const root = join(import.meta.dir, '..');
+/**
+ * Where builds run: the held lane's fixed checkout on the Mac (its build
+ * folder stays warm across worktrees), this worktree elsewhere.
+ */
+let buildRoot = root;
+// The App Store's screenshots are 6.9" (1320 x 2868), the Pro Max's screen.
+const simulatorType =
+  process.env.IOS_SIMULATOR ??
+  (process.argv[2] === 'store-shots' ? 'iPhone 17 Pro Max' : 'iPhone 17');
+const watchType = process.env.WATCH_SIMULATOR ?? 'Apple Watch Series 11 (46mm)';
+// The queue's own simulators, by UDID (made on first use); a plain name where
+// there is no simctl.
+let iphoneId: string | null | undefined;
+let watchId: string | null | undefined;
+function iphone(): string {
+  if (iphoneId === undefined) iphoneId = queueDevice(simulatorType);
+  return iphoneId ?? simulatorType;
+}
+function destination(watch: boolean): string {
+  if (watch) {
+    if (watchId === undefined) watchId = queueDevice(watchType);
+    return watchId
+      ? `platform=watchOS Simulator,id=${watchId}`
+      : `platform=watchOS Simulator,name=${watchType}`;
+  }
+  const id = iphone();
+  return id === simulatorType
+    ? `platform=iOS Simulator,name=${simulatorType}`
+    : `platform=iOS Simulator,id=${id}`;
+}
+const derivedData = () => join(buildRoot, 'build', 'DerivedData');
+const project = () => join(buildRoot, '{{APP}}.xcodeproj');
+const appPath = () =>
+  join(
+    derivedData(),
+    'Build',
+    'Products',
+    'Debug-iphonesimulator',
+    '{{APP}}.app',
+  );
+/** Results and screenshots stay in the worktree that asked. */
+const results = (name: string) =>
+  join(root, 'build', `${name}-${Date.now()}.xcresult`);
+
+/**
+ * Waits for a lane of the Mac's queue, then copies this worktree's apps/ios
+ * into the lane's checkout and builds there.
+ */
+async function enterLane(
+  command: string,
+  options: { keepBooted?: boolean; lane?: number; sync?: boolean } = {},
+): Promise<void> {
+  const lane = await acquire(command, options);
+  process.env.{{ENV}}_IOS_LANE = String(lane);
+  // A relative screenshots folder means the worktree that asked, not the
+  // lane checkout the build runs in.
+  const shots = process.env.TEST_RUNNER_{{ENV}}_SHOTS;
+  if (shots && !shots.startsWith('/'))
+    process.env.TEST_RUNNER_{{ENV}}_SHOTS = resolve(
+      process.env.INIT_CWD ?? process.cwd(),
+      shots,
+    );
+  if (process.platform === 'darwin' && options.sync !== false)
+    buildRoot = syncToLane(root, lane);
+}
+
+async function run(
+  command: string[],
+  cwd = buildRoot,
+  allowFailure = false,
+): Promise<number> {
+  console.log(`$ ${command.join(' ')}`);
+  const child = Bun.spawn(command, {
+    cwd,
+    // What this run set (TEST_RUNNER_* for the test runner) along with what
+    // it started with.
+    env: { ...process.env },
+    stderr: 'inherit',
+    stdin: 'inherit',
+    stdout: 'inherit',
+  });
+  const code = await child.exited;
+  if (code !== 0 && !allowFailure) {
+    process.exit(code);
+  }
+  return code;
+}
+
+/**
+ * The compile errors in xcodebuild's output, each once, with the file as the
+ * repository names it: `Sources/App/AppModel.swift:12:5: cannot find 'x'`.
+ */
+export function compileErrors(output: string): string[] {
+  const found = new Set<string>();
+  for (const match of output.matchAll(
+    /^(\/\S.*?):(\d+):(\d+): (?:fatal )?error: (.*)$/gm,
+  )) {
+    const file = (match[1] ?? '').replace(/^.*\/apps\/ios\//, '');
+    found.add(`${file}:${match[2]}:${match[3]}: ${match[4]}`);
+  }
+  return [...found];
+}
+
+/**
+ * Runs an xcodebuild that compiles, and when it fails repeats its compile
+ * errors at the end (and in the GitHub job's summary), where they would
+ * otherwise sit thousands of lines up the log.
+ */
+async function runCompiling(command: string[]): Promise<void> {
+  console.log(`$ ${command.join(' ')}`);
+  const child = Bun.spawn(command, {
+    cwd: buildRoot,
+    env: { ...process.env },
+    stderr: 'inherit',
+    stdin: 'inherit',
+    stdout: 'pipe',
+  });
+  const lines: string[] = [];
+  let partial = '';
+  const decoder = new TextDecoder();
+  for await (const chunk of child.stdout) {
+    process.stdout.write(chunk);
+    const parts = (partial + decoder.decode(chunk, { stream: true })).split(
+      '\n',
+    );
+    partial = parts.pop() ?? '';
+    lines.push(...parts.filter((line) => line.includes('error: ')));
+  }
+  const code = await child.exited;
+  if (code === 0) return;
+  const errors = compileErrors([...lines, partial].join('\n'));
+  if (errors.length > 0) {
+    console.error(`\nCompile errors (${errors.length}):`);
+    for (const error of errors) console.error(`  ${error}`);
+    const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary)
+      appendFileSync(
+        summary,
+        `\n### Compile errors\n\n\`\`\`\n${errors.join('\n')}\n\`\`\`\n`,
+      );
+  }
+  process.exit(code);
+}
+
+// A cloud container keeps its Swift in /opt/swift, put there by the
+// environment's setup script (docs/agents/ios-mac.md).
+function swiftBinary(): string {
+  if (process.platform !== 'linux') return 'swift';
+  const cloud = '/opt/swift/usr/bin/swift';
+  if (!existsSync(cloud) && !Bun.which('swift')) {
+    console.error(
+      'No Swift here. Install it in the cloud environment (docs/agents/ios-mac.md) or run this on the Mac.',
+    );
+    process.exit(1);
+  }
+  return existsSync(cloud) ? cloud : 'swift';
+}
+
+async function generate(cwd = buildRoot): Promise<void> {
+  await run(['xcodegen', 'generate', '--spec', 'project.yml'], cwd);
+}
+
+// One test runner on one simulator: parallel testing boots a clone of the
+// simulator per worker, which is how the Mac ended up with dozens of them.
+export const ONE_SIMULATOR = [
+  '-parallel-testing-enabled',
+  'NO',
+  '-disable-concurrent-destination-testing',
+];
+
+/** What the command line passed after the command's name. */
+const extra = process.argv.slice(3);
+
+export function xcodebuild(action: string[], watch = false): string[] {
+  return [
+    'xcodebuild',
+    '-project',
+    project(),
+    '-scheme',
+    watch ? '{{APP}}Watch' : '{{APP}}',
+    '-destination',
+    destination(watch),
+    '-derivedDataPath',
+    derivedData(),
+    // No CODE_SIGNING_ALLOWED=NO: Base.xcconfig signs simulator builds ad hoc.
+    // An unsigned widget extension carries no entitlements, so siriactionsd
+    // refuses it and WidgetKit stops with "Can't create CHSIntentReference"
+    // as soon as Control Center loads a control (iOS 26 and 27 alike).
+    ...action,
+  ];
+}
+
+async function ensureProject(): Promise<void> {
+  if (!existsSync(join(root, '{{APP}}.xcodeproj'))) {
+    await generate(root);
+  }
+}
+
+/**
+ * Why a test run that named its tests should fail although xcodebuild passed:
+ * an -only-testing that matches nothing (a typo, a renamed class, two names
+ * joined in one argument) runs 0 tests and exits 0. Null when it is fine.
+ * `summary` is `xcresulttool get test-results summary` output.
+ */
+export function nothingRan(args: string[], summary: unknown): string | null {
+  const named = args.filter((arg) => arg.startsWith('-only-testing:'));
+  if (named.length === 0) return null;
+  const total = (summary as { totalTestCount?: unknown } | null)
+    ?.totalTestCount;
+  if (typeof total !== 'number' || total > 0) return null;
+  return `0 tests ran for ${named.join(' ')}: check each name is Target/Class or Target/Class/test`;
+}
+
+async function failIfNothingRan(args: string[], bundle: string): Promise<void> {
+  if (!args.some((arg) => arg.startsWith('-only-testing:'))) return;
+  const read = Bun.spawnSync(
+    [
+      'xcrun',
+      'xcresulttool',
+      'get',
+      'test-results',
+      'summary',
+      '--path',
+      bundle,
+      '--format',
+      'json',
+    ],
+    { stderr: 'pipe', stdout: 'pipe' },
+  );
+  // No summary (an older xcresulttool): leave the run as xcodebuild said.
+  if (read.exitCode !== 0) {
+    console.warn(`Could not read ${bundle}'s summary; not checking the count`);
+    return;
+  }
+  const problem = nothingRan(args, JSON.parse(read.stdout.toString()));
+  if (problem) {
+    console.error(problem);
+    process.exit(1);
+  }
+}
+
+// What `xcresulttool export attachments` writes beside the files.
+type AttachmentManifest = {
+  attachments: {
+    exportedFileName: string;
+    suggestedHumanReadableName: string;
+  }[];
+}[];
+
+// A test that opens the real app (the store's Lock Screen timer) can leave a
+// Live Activity up. While one is, iOS reopens the app by itself, without the
+// next run's launch arguments. Taking the app off ends the activity.
+async function removeApp(device = iphone()): Promise<void> {
+  await run(
+    ['xcrun', 'simctl', 'uninstall', device, '{{BUNDLE_ID}}'],
+    root,
+    true,
+  );
+}
+
+// The public pages show 9:41, full bars and a full battery, like every other
+// capture of the app.
+async function steadyStatusBar(
+  device = iphone(),
+  twelveHour = false,
+): Promise<void> {
+  await run(['xcrun', 'simctl', 'boot', device], root, true);
+  if (twelveHour) {
+    // A new simulator copies the Mac's 24-hour clock ("09:41"); the store's
+    // pictures read 9:41 like an American iPhone. The Lock Screen and the
+    // status bar read it at boot, so boot again after.
+    for (const [key, type, value] of [
+      ['AppleLocale', '-string', 'en_US'],
+      ['AppleICUForce24HourTime', '-bool', 'NO'],
+    ] as const)
+      await run(
+        [
+          'xcrun',
+          'simctl',
+          'spawn',
+          device,
+          'defaults',
+          'write',
+          '-g',
+          key,
+          type,
+          value,
+        ],
+        root,
+        true,
+      );
+    await run(['xcrun', 'simctl', 'shutdown', device], root, true);
+    await run(['xcrun', 'simctl', 'boot', device], root, true);
+  }
+  await run(
+    [
+      'xcrun',
+      'simctl',
+      'status_bar',
+      device,
+      'override',
+      '--time',
+      '9:41',
+      '--batteryState',
+      'discharging',
+      '--batteryLevel',
+      '100',
+      '--cellularBars',
+      '4',
+      '--wifiBars',
+      '3',
+    ],
+    root,
+    true,
+  );
+}
+
+// Runs UI tests that attach screenshots and writes each attachment whose name
+// passes `keep` to the directory named on the command line.
+async function exportFigures(
+  usage: string,
+  test: string[],
+  watch: boolean,
+  keep: (name: string) => boolean,
+  twelveHour = false,
+): Promise<void> {
+  const target = process.argv[3];
+  if (!target) {
+    console.error(`Usage: ${usage} <dir>`);
+    process.exit(1);
+  }
+  const out = resolve(process.env.INIT_CWD ?? process.cwd(), target);
+  await enterLane(usage);
+  await generate();
+  if (watch) {
+    // The watch's clock too, where watchOS takes the override.
+    if (watchId === undefined) watchId = queueDevice(watchType);
+    if (watchId) await steadyStatusBar(watchId, twelveHour);
+  } else {
+    await steadyStatusBar(iphone(), twelveHour);
+    await removeApp();
+  }
+  const bundle = results('Figures');
+  // A failed test still writes the pictures taken before it, which show
+  // where it stopped; the command fails after.
+  const tested = await run(
+    xcodebuild(
+      ['-resultBundlePath', bundle, ...ONE_SIMULATOR, ...test, 'test'],
+      watch,
+    ),
+    buildRoot,
+    true,
+  );
+  if (!watch) await removeApp();
+  const exported = await mkdtemp(join(tmpdir(), '{{SLUG}}-figures-'));
+  await run([
+    'xcrun',
+    'xcresulttool',
+    'export',
+    'attachments',
+    '--path',
+    bundle,
+    '--output-path',
+    exported,
+  ]);
+  const manifest = JSON.parse(
+    await readFile(join(exported, 'manifest.json'), 'utf8'),
+  ) as AttachmentManifest;
+  await mkdir(out, { recursive: true });
+  const written: string[] = [];
+  for (const test of manifest)
+    for (const attachment of test.attachments) {
+      // "iphone-home-light_0_<uuid>.png": the name the test gave it, then
+      // Xcode's own suffix.
+      const name = attachment.suggestedHumanReadableName.replace(
+        /_\d+_[0-9A-Fa-f-]{36}\.png$/,
+        '',
+      );
+      if (!keep(name)) continue;
+      await copyFile(
+        join(exported, attachment.exportedFileName),
+        join(out, `${name}.png`),
+      );
+      written.push(`${name}.png`);
+    }
+  await rm(exported, { force: true, recursive: true });
+  if (written.length === 0) {
+    console.error('The test run attached no figures.');
+    process.exit(1);
+  }
+  console.log(`Wrote ${written.length} figures to ${out}:`);
+  for (const file of written.sort()) console.log(`  ${file}`);
+  if (tested !== 0) process.exit(tested);
+}
+
+async function figures(): Promise<void> {
+  // One picture takes a couple of minutes, the whole tour about twenty.
+  const named = process.argv.slice(4);
+  await exportFigures(
+    'bun ios:figures',
+    named.length > 0
+      ? named.map((test) => `-only-testing:${test}`)
+      : ['-only-testing:{{APP}}UITests/FiguresUITests'],
+    false,
+    (name) => /-(light|dark)$/.test(name),
+  );
+}
+
+async function storeShots(): Promise<void> {
+  // The class skips itself unless asked, so the nightly suite never locks
+  // the simulator.
+  process.env.TEST_RUNNER_{{ENV}}_STORE_SHOTS = '1';
+  await exportFigures(
+    'bun ios:store-shots',
+    ['-only-testing:{{APP}}UITests/AppStoreShotsUITests'],
+    false,
+    (name) => name.startsWith('store-'),
+    true,
+  );
+}
+
+async function watchFigures(): Promise<void> {
+  // {{ENV}}_TWELVE_HOUR=1 for the store's pictures (ios-ui.yml store_shots).
+  await exportFigures(
+    'bun ios:watch-figures',
+    [],
+    true,
+    (name) => name.startsWith('watch-'),
+    process.env.{{ENV}}_TWELVE_HOUR === '1',
+  );
+}
+
+/**
+ * `<test>`, then the look (`TEST_RUNNER_{{ENV}}_LOOK`) and the device
+ * (`IOS_SIMULATOR`) when either was set: testLogging-dark-iphone-se-3rd-generation.
+ */
+export function videoName(
+  test: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const slug = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+  const extras = [env.TEST_RUNNER_{{ENV}}_LOOK, env.IOS_SIMULATOR]
+    .filter((part): part is string => Boolean(part))
+    .map(slug);
+  return [test.split('/').pop() ?? test, ...extras].join('-');
+}
+
+/** What a video walk prints as its app launches (`VideoLook.started`). */
+export const VIDEO_START_MARK = '{{ENV}}_VIDEO_START';
+
+/** What XCTest prints when a test ends, passed or failed. */
+export const TEST_END_MARK = /Test Case '.*' (passed|failed)/;
+
+/**
+ * Runs the test, echoing its output, and notes how many seconds after
+ * `from` the walk printed its start mark and XCTest said the test ended:
+ * the install and launch before the one and the teardown on the Home screen
+ * after the other are dead time in the video.
+ */
+async function runWatchingForStart(
+  command: string[],
+  from: number,
+): Promise<{
+  code: number;
+  startedAfter: number | null;
+  endedAfter: number | null;
+}> {
+  console.log(`$ ${command.join(' ')}`);
+  const child = Bun.spawn(command, {
+    cwd: buildRoot,
+    stderr: 'inherit',
+    stdin: 'inherit',
+    stdout: 'pipe',
+  });
+  let startedAfter: number | null = null;
+  let endedAfter: number | null = null;
+  // A mark can straddle two chunks, so each check also reads the end of the
+  // chunk before.
+  let tail = '';
+  const decoder = new TextDecoder();
+  for await (const chunk of child.stdout) {
+    const text = decoder.decode(chunk);
+    process.stdout.write(text);
+    const seen = tail + text;
+    tail = text.slice(-300);
+    const at = (Date.now() - from) / 1000;
+    if (startedAfter === null && seen.includes(VIDEO_START_MARK))
+      startedAfter = at;
+    if (endedAfter === null && TEST_END_MARK.test(seen)) endedAfter = at;
+  }
+  return { code: await child.exited, endedAfter, startedAfter };
+}
+
+/**
+ * Cuts the Home screen and the test runner's install off the front of a
+ * video, keeping half a second before the app opens. Needs ffmpeg
+ * (`brew install ffmpeg`); without it the video stays whole.
+ */
+export function leadInCut(startedAfter: number): number {
+  return Math.max(0, startedAfter - 0.5);
+}
+
+/**
+ * How many seconds of video to keep after the cut: up to a fifth of a second
+ * past the test's end (more catches the teardown's Home screen), or all of
+ * it when the end wasn't seen.
+ */
+export function keptLength(
+  startedAfter: number,
+  endedAfter: number | null,
+): number | null {
+  if (endedAfter === null || endedAfter <= startedAfter) return null;
+  return endedAfter + 0.2 - leadInCut(startedAfter);
+}
+
+async function trimLeadIn(
+  file: string,
+  startedAfter: number,
+  endedAfter: number | null,
+): Promise<void> {
+  const cut = leadInCut(startedAfter);
+  const length = keptLength(startedAfter, endedAfter);
+  if ((cut < 1 && length === null) || !Bun.which('ffmpeg')) return;
+  const trimmed = file.replace(/\.mp4$/, '.trimmed.mp4');
+  const code = await run(
+    [
+      'ffmpeg',
+      '-v',
+      'error',
+      '-y',
+      '-ss',
+      cut.toFixed(2),
+      '-i',
+      file,
+      ...(length === null ? [] : ['-t', length.toFixed(2)]),
+      '-c:v',
+      'libx264',
+      '-crf',
+      '20',
+      '-preset',
+      'veryfast',
+      '-an',
+      trimmed,
+    ],
+    root,
+    true,
+  );
+  if (code === 0) await rename(trimmed, file);
+}
+
+// Videos of a flow (the onboarding walks): builds once, then records the
+// lane's simulator while each named UI test runs on its own, so a video holds
+// one walk and none of the build. The recording stops with SIGINT, which is
+// how simctl finishes the file.
+async function record(): Promise<void> {
+  const [target, ...tests] = extra;
+  if (!target || tests.length === 0) {
+    console.error(
+      'Usage: bun ios:record <dir> {{APP}}UITests/<Class>/<test> [more tests]',
+    );
+    process.exit(1);
+  }
+  const out = resolve(process.env.INIT_CWD ?? process.cwd(), target);
+  await enterLane('bun ios:record');
+  await generate();
+  await run(xcodebuild([...ONE_SIMULATOR, 'build-for-testing']));
+  await steadyStatusBar();
+  await mkdir(out, { recursive: true });
+  const failed: string[] = [];
+  for (const test of tests) {
+    await removeApp();
+    const file = join(out, `${videoName(test)}.mp4`);
+    const recorder = Bun.spawn(
+      [
+        'xcrun',
+        'simctl',
+        'io',
+        iphone(),
+        'recordVideo',
+        '--codec=h264',
+        '--force',
+        file,
+      ],
+      { stderr: 'inherit', stdout: 'inherit' },
+    );
+    // simctl needs a moment before its first frame.
+    await Bun.sleep(1500);
+    const recordingFrom = Date.now();
+    const { code, endedAfter, startedAfter } = await runWatchingForStart(
+      xcodebuild([
+        '-resultBundlePath',
+        results('Record'),
+        ...ONE_SIMULATOR,
+        `-only-testing:${test}`,
+        'test-without-building',
+      ]),
+      recordingFrom,
+    );
+    recorder.kill('SIGINT');
+    await recorder.exited;
+    if (startedAfter !== null) await trimLeadIn(file, startedAfter, endedAfter);
+    console.log(
+      `${code === 0 ? 'Recorded' : 'Recorded (test failed)'} ${file}`,
+    );
+    if (code !== 0) failed.push(test);
+  }
+  if (failed.length > 0) {
+    console.error(`Failed while recording: ${failed.join(', ')}`);
+    process.exit(1);
+  }
+}
+
+// Review screenshots go to one folder in the main checkout, whichever
+// worktree made them, so the thread reads them with its folder tools on the
+// one folder {{OWNER}} approved: no screenshots branch, no push, no approval per
+// run (docs/agents/ios-mac.md#getting-screenshots-to-the-thread).
+export const REVIEW_SHOTS = '.review-shots';
+
+export function reviewShotsDir(gitCommonDir: string, topic: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(topic)) {
+    throw new Error(
+      `Topic "${topic}" must be lowercase letters, digits and dashes (the branch's short name).`,
+    );
+  }
+  // The common .git folder sits in the main checkout for every worktree.
+  return join(dirname(resolve(gitCommonDir)), REVIEW_SHOTS, topic);
+}
+
+async function shots(): Promise<void> {
+  const [topic, from] = extra;
+  if (!topic || !from) {
+    console.error('Usage: bun ios:shots <topic> <dir of PNGs>');
+    process.exit(1);
+  }
+  const common = Bun.spawnSync([
+    'git',
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-common-dir',
+  ])
+    .stdout.toString()
+    .trim();
+  const target = reviewShotsDir(common, topic);
+  const source = resolve(process.env.INIT_CWD ?? process.cwd(), from);
+  const names = (await readdir(source, { recursive: true }))
+    .map(String)
+    .filter((name) => name.endsWith('.png') || name.endsWith('.mp4'));
+  if (names.length === 0) {
+    console.error(`No PNGs or videos in ${source}`);
+    process.exit(1);
+  }
+  await mkdir(target, { recursive: true });
+  for (const name of names) {
+    // Flatten: the thread lists one folder.
+    await copyFile(join(source, name), join(target, name.replaceAll('/', '-')));
+  }
+  console.log(`${names.length} screenshots in ${target}`);
+  for (const name of names) console.log(`  ${name.replaceAll('/', '-')}`);
+}
+
+const commands: Record<string, () => Promise<void>> = {
+  build: async () => {
+    await enterLane('bun ios:build');
+    await generate();
+    await run(xcodebuild([...extra, 'build']));
+  },
+  cleanup: async () => {
+    cleanup(process.argv.includes('--force'));
+  },
+  compile: async () => {
+    await enterLane('bun ios:compile');
+    await generate();
+    // On the lane's simulator, so the test run after it finds its build warm.
+    await runCompiling(
+      xcodebuild([...ONE_SIMULATOR, ...extra, 'build-for-testing']),
+    );
+  },
+  figures,
+  generate,
+  // Foundation only, so it runs in the cloud container too (no queue there).
+  kit: async () => {
+    // Cloud containers build the package from nothing, and debug info nobody
+    // attaches a debugger to was a quarter of that.
+    const lean =
+      process.platform === 'linux' ? ['-debug-info-format', 'none'] : [];
+    await run(
+      [swiftBinary(), 'test', ...lean],
+      join(root, 'Packages', '{{APP}}Kit'),
+    );
+  },
+  locked: async () => {
+    const command = extra[0] === '--' ? extra.slice(1) : extra;
+    if (command.length === 0) {
+      console.error('Usage: bun ios:locked -- <command...>');
+      process.exit(1);
+    }
+    // Runs where it was asked, holding a lane: the one {{ENV}}_IOS_LANE names
+    // when it is set, else the first free one. It builds nothing, so it
+    // copies nothing into the lane's checkout.
+    const named = Number(process.env.{{ENV}}_IOS_LANE);
+    await enterLane(command.join(' '), {
+      lane: Number.isInteger(named) && named > 0 ? named : undefined,
+      sync: false,
+    });
+    await run(command, process.env.INIT_CWD ?? process.cwd());
+  },
+  open: async () => {
+    await ensureProject();
+    await run(['open', join(root, '{{APP}}.xcodeproj')]);
+  },
+  record,
+  // For a person at the Mac: the simulator stays up after the queue moves on.
+  run: async () => {
+    await enterLane('bun ios:run', { keepBooted: true });
+    await generate();
+    await run(xcodebuild(['build']));
+    // Already booted is fine.
+    await run(['xcrun', 'simctl', 'boot', iphone()], root, true);
+    // Xcode 26 no longer registers Simulator.app by name; open it from the
+    // active developer directory. The app runs without the window, so a
+    // failure here is only a warning.
+    const developer = Bun.spawnSync(['xcode-select', '-p'])
+      .stdout.toString()
+      .trim();
+    await run(
+      ['open', join(developer, 'Applications', 'Simulator.app')],
+      root,
+      true,
+    );
+    await run(['xcrun', 'simctl', 'install', iphone(), appPath()]);
+    await run(['xcrun', 'simctl', 'launch', iphone(), '{{BUNDLE_ID}}']);
+  },
+  shots,
+  status: async () => {
+    console.log(status());
+  },
+  'store-shots': storeShots,
+  test: async () => {
+    await enterLane('bun ios:test');
+    await generate();
+    // A Live Activity left up (by the surfaces tour, or using the app) makes
+    // iOS open the app as soon as the test build installs, ahead of the test
+    // runner, which then never connects. Uninstalling ends it.
+    await run(['xcrun', 'simctl', 'boot', iphone()], root, true);
+    await removeApp();
+    const bundle = results('{{APP}}');
+    await runCompiling(
+      xcodebuild([
+        '-resultBundlePath',
+        bundle,
+        ...ONE_SIMULATOR,
+        ...extra,
+        'test',
+      ]),
+    );
+    await failIfNothingRan(extra, bundle);
+  },
+  watch: async () => {
+    await enterLane('bun ios:watch');
+    await generate();
+    await run(xcodebuild(['build'], true));
+  },
+  'watch-figures': watchFigures,
+  'watch-test': async () => {
+    await enterLane('bun ios:watch-test');
+    await generate();
+    await run(
+      xcodebuild(
+        [
+          '-resultBundlePath',
+          results('{{APP}}Watch'),
+          ...ONE_SIMULATOR,
+          ...extra,
+          'test',
+        ],
+        true,
+      ),
+    );
+  },
+};
+
+if (import.meta.main) {
+  const name = process.argv[2] ?? '';
+  const command = commands[name];
+  if (!command) {
+    console.error(
+      `Usage: bun scripts/ios.ts <${Object.keys(commands).join('|')}>`,
+    );
+    process.exit(1);
+  }
+  await command();
+}

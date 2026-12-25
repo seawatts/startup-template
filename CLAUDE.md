@@ -10,6 +10,7 @@ Stack: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind 4, shadcn/
 - `bun typecheck` (run `bun run build --filter @seawatts/stripe` once first: it generates the billing ids), `bun test`, `bun test:e2e` (browser tests against a running app), `bun format:fix` (Biome + knip).
 - Database: `bun db:local` (local roles, migrations, URLs in `.env.database.local`), `bun db:gen-migration`, `bun db:migrate`, `bun db:verify`, `bun db:seed`, `bun db:studio`. Migrations in `packages/db/drizzle` are append-only; never edit an applied one.
 - `bun ui-add` adds a shadcn component to `packages/ui`.
+- Setting up an app built from this template (merge checks, releases, iPhone builds and TestFlight, scheduled runs, Mac cleanup): the `project-setup` skill (`.claude/skills/project-setup/SKILL.md`).
 
 ## Working in a thread
 

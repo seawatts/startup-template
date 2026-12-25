@@ -1,6 +1,6 @@
 # Releases and dependencies
 
-How a build reaches production, how it comes back, and how dependencies change. The template deploys with the host's Git integration; a product that adds its own release workflow wires these rules into it.
+How a build reaches production, how it comes back, and how dependencies change. The template deploys with the host's Git integration; a product that adds its own release workflow wires these rules into it. The `project-setup` skill installs a tested one (its `release` part).
 
 ## Promotion is gated on the real deployment
 

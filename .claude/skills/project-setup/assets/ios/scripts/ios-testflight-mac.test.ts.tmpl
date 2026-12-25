@@ -1,0 +1,294 @@
+import { describe, expect, test } from 'bun:test';
+
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  buildCommand,
+  decide,
+  drain,
+  failureReason,
+  fallbackNote,
+  folderBytes,
+  INTERVAL_SECONDS,
+  LABEL,
+  lastSize,
+  launchAgentPlist,
+  lockIsStale,
+  noteFile,
+  type Outcome,
+  processAlive,
+  SIZE_LIMIT_BYTES,
+  STALE_LOCK_MS,
+  sizeReport,
+  writeNote,
+} from './ios-testflight-mac';
+
+describe('Mac TestFlight agent', () => {
+  test('uploads with the App Store Connect key when the agents project is set', () => {
+    expect(buildCommand('202612040300', 'proj', '/bin/bun')).toEqual([
+      'scripts/agent-secrets.sh',
+      [
+        'run',
+        '--',
+        '/bin/bun',
+        'scripts/ios-release.ts',
+        '--upload',
+        '--build-number',
+        '202612040300',
+      ],
+    ]);
+    expect(buildCommand('1', undefined, '/bin/bun')).toEqual([
+      '/bin/bun',
+      ['scripts/ios-release.ts', '--upload', '--build-number', '1'],
+    ]);
+  });
+
+  test('does nothing when TestFlight already has the latest iPhone change', () => {
+    expect(
+      decide({ failedCommit: null, head: 'b', uploadedHasLatest: true }),
+    ).toEqual({ kind: 'current' });
+  });
+
+  test('builds the head of main when the iPhone app changed', () => {
+    expect(
+      decide({ failedCommit: 'a', head: 'b', uploadedHasLatest: false }),
+    ).toEqual({ commit: 'b', kind: 'build' });
+  });
+
+  test('looks at main again straight after an upload', async () => {
+    const outcomes: Outcome[] = ['uploaded', 'uploaded', 'current'];
+    let looks = 0;
+    const ended = await drain(
+      () => ({ outcome: outcomes[looks++] ?? 'failed' }),
+      () => Promise.reject(new Error('nothing to wait for')),
+    );
+    expect(ended).toBe('current');
+    expect(looks).toBe(3);
+  });
+
+  test('builds a merge that lands while a note is still being set', async () => {
+    let finishNote = () => {};
+    const note = new Promise<void>((resolve) => {
+      finishNote = resolve;
+    });
+    const seen: Outcome[] = [];
+    const answers: { note?: Promise<void>; outcome: Outcome }[] = [
+      { note, outcome: 'uploaded' },
+      { outcome: 'current' },
+      // The merge, found by the next look, before the first note is done.
+      { outcome: 'uploaded' },
+      { outcome: 'current' },
+    ];
+    let pauses = 0;
+    const ended = await drain(
+      () => {
+        const answer = answers[seen.length] ?? { outcome: 'current' };
+        seen.push(answer.outcome);
+        return answer;
+      },
+      async () => {
+        pauses += 1;
+        if (pauses === 2) finishNote();
+      },
+    );
+    expect(ended).toBe('current');
+    expect(seen.slice(0, 4)).toEqual([
+      'uploaded',
+      'current',
+      'uploaded',
+      'current',
+    ]);
+  });
+
+  test('stops at a failed build', async () => {
+    let looks = 0;
+    const ended = await drain(() => {
+      looks += 1;
+      return { outcome: 'failed' };
+    });
+    expect(ended).toBe('failed');
+    expect(looks).toBe(1);
+  });
+
+  test('two notes pending at once keep a file each', () => {
+    expect(noteFile('202612220100')).not.toBe(noteFile('202612220115'));
+  });
+
+  test('takes over a lock only a stuck pass would still hold', () => {
+    const now = Date.UTC(2026, 10, 28, 9);
+    expect(lockIsStale(now - 20 * 60 * 1000, now)).toBe(false);
+    expect(lockIsStale(now - STALE_LOCK_MS - 1, now)).toBe(true);
+  });
+
+  test('takes over at once a lock whose pass was killed', () => {
+    const now = Date.UTC(2026, 10, 28, 9);
+    expect(lockIsStale(now - 60 * 1000, now, false)).toBe(true);
+    expect(lockIsStale(now - 60 * 1000, now, true)).toBe(false);
+  });
+
+  test('tells a live process from a dead one', () => {
+    expect(processAlive(process.pid)).toBe(true);
+    expect(processAlive(2 ** 22 + 12_345)).toBe(false);
+  });
+
+  test('does not retry a failed commit until main moves', () => {
+    expect(
+      decide({ failedCommit: 'b', head: 'b', uploadedHasLatest: false }),
+    ).toEqual({ commit: 'b', kind: 'failed-before' });
+  });
+
+  test('the launchd agent runs one pass every ten minutes from the clone', () => {
+    const plist = launchAgentPlist({
+      bun: '/Users/demo/.bun/bin/bun',
+      log: '/Users/demo/Library/Logs/{{SLUG}}-testflight.log',
+      path: '/opt/homebrew/bin:/usr/bin',
+      repo: '/Users/demo/src/{{SLUG}}-testflight',
+    });
+    expect(INTERVAL_SECONDS).toBe(600);
+    expect(plist).toContain(`<string>${LABEL}</string>`);
+    expect(plist).toContain('<string>scripts/ios-testflight-mac.ts</string>');
+    expect(plist).toContain(
+      '<string>/Users/demo/src/{{SLUG}}-testflight</string>',
+    );
+    expect(plist).toMatch(
+      /<key>StartInterval<\/key>\s*<integer>600<\/integer>/,
+    );
+    // Any other kind of agent is held back beside the test runs.
+    expect(plist).toMatch(
+      /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/,
+    );
+    expect(plist).not.toContain('LowPriorityIO');
+  });
+
+  test('the agent carries the Infisical project for the note step when given', () => {
+    const plist = launchAgentPlist({
+      bun: '/Users/demo/.bun/bin/bun',
+      env: {
+        {{ENV}}_AGENTS_AUTH: 'local',
+        {{ENV}}_AGENTS_INFISICAL_PROJECT: 'demo-project',
+      },
+      log: '/Users/demo/Library/Logs/{{SLUG}}-testflight.log',
+      path: '/usr/bin',
+      repo: '/Users/demo/src/{{SLUG}}-testflight',
+    });
+    expect(plist).toMatch(
+      /<key>{{ENV}}_AGENTS_INFISICAL_PROJECT<\/key>\s*<string>demo-project<\/string>/,
+    );
+    expect(plist).toMatch(
+      /<key>{{ENV}}_AGENTS_AUTH<\/key>\s*<string>local<\/string>/,
+    );
+  });
+
+  test('adds up an app folder, nested bundles included', () => {
+    const app = mkdtempSync(join(tmpdir(), '{{SLUG}}-size-'));
+    mkdirSync(join(app, 'Watch', '{{APP}}Watch.app'), { recursive: true });
+    writeFileSync(join(app, '{{APP}}'), 'x'.repeat(300));
+    writeFileSync(
+      join(app, 'Watch', '{{APP}}Watch.app', '{{APP}}Watch'),
+      'y'.repeat(200),
+    );
+    expect(folderBytes(app)).toBe(500);
+  });
+
+  test('reads the last recorded size', () => {
+    expect(lastSize('')).toBeNull();
+    expect(lastSize('1\tabc1234\t100\n2\tdef5678\t250\n')).toBe(250);
+  });
+
+  test('reports a normal build quietly', () => {
+    const mb = 1024 * 1024;
+    expect(sizeReport(null, 10 * mb)).toEqual({
+      line: 'App size 10.0 MB.',
+      warn: false,
+    });
+    expect(sizeReport(10 * mb, 11 * mb)).toEqual({
+      line: 'App size 11.0 MB (+10.0% since the last upload).',
+      warn: false,
+    });
+  });
+
+  test('warns on a jump in one build or a big app', () => {
+    const mb = 1024 * 1024;
+    expect(sizeReport(10 * mb, 13 * mb).warn).toBe(true);
+    expect(sizeReport(10 * mb, 13 * mb).line).toStartWith(
+      'Warning: the app grew more than 20% in one build.',
+    );
+    expect(sizeReport(SIZE_LIMIT_BYTES, SIZE_LIMIT_BYTES + mb).warn).toBe(true);
+  });
+});
+
+describe('What to Test note', () => {
+  const input = {
+    head: '2343a22aaaa',
+    newestChange:
+      "feat(ios): list today's orders on the Orders page (#12)",
+    previous: 'abc',
+    stateDir: '/state',
+  };
+  const ok = (stdout: string) => ({
+    signal: null,
+    status: 0,
+    stderr: '',
+    stdout,
+  });
+  const timedOut = () => ({
+    error: Object.assign(new Error('spawnSync sh ETIMEDOUT'), {
+      code: 'ETIMEDOUT',
+    }),
+    signal: 'SIGTERM' as const,
+    status: null,
+    stderr: '',
+    stdout: '',
+  });
+
+  test('a timeout says so instead of a blank error', () => {
+    expect(failureReason(timedOut())).toBe('timed out');
+    expect(failureReason({ signal: 'SIGKILL', status: null, stderr: '' })).toBe(
+      'stopped by SIGKILL',
+    );
+    expect(failureReason({ signal: null, status: 2, stderr: ' bad ' })).toBe(
+      'bad',
+    );
+    expect(failureReason({ signal: null, status: 2, stderr: '' })).toBe(
+      'exit 2',
+    );
+  });
+
+  test('uses the full note when the script works', () => {
+    const envs: Record<string, string | undefined>[] = [];
+    const note = writeNote(
+      input,
+      (env) => {
+        envs.push(env);
+        return ok('This build\n');
+      },
+      () => {},
+    );
+    expect(note).toBe('This build\n');
+    expect(envs).toEqual([{ {{ENV}}_NOTES_BUILDS: '/state/app-sizes.tsv' }]);
+  });
+
+  test('tries again without the ledger, then falls back to the newest change', () => {
+    const logs: string[] = [];
+    const envs: Record<string, string | undefined>[] = [];
+    const second = writeNote(
+      input,
+      (env) => {
+        envs.push(env);
+        return envs.length === 1 ? timedOut() : ok('Short\n');
+      },
+      (line) => logs.push(line),
+    );
+    expect(second).toBe('Short\n');
+    expect(envs[1]).toEqual({ {{ENV}}_NOTES_BUILDS: '' });
+    expect(logs).toEqual(['Could not write the What to Test note: timed out']);
+
+    const never = writeNote(input, timedOut, () => {});
+    expect(never).toBe(fallbackNote(input.head, input.newestChange));
+    expect(never).toBe(
+      "Newest change in this build\n• List today's orders on the Orders page\n\nBuilt from main at 2343a22.\n",
+    );
+  });
+});

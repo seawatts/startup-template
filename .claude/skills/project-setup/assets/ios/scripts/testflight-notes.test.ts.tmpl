@@ -1,0 +1,252 @@
+// Setting a TestFlight build's What to Test note through the App Store
+// Connect API, without reaching Apple: requests go to a fake fetch.
+import { describe, expect, test } from 'bun:test';
+import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import {
+  API,
+  apiToken,
+  cleanNote,
+  findBuild,
+  fitNote,
+  MAX_NOTE,
+  setBuildNote,
+} from './testflight-notes';
+
+type Call = { url: string; method: string; body?: unknown };
+
+function fakeFetch(answers: Array<{ status?: number; json: unknown }>) {
+  const calls: Call[] = [];
+  const fetch = async (url: string, init?: RequestInit) => {
+    calls.push({
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      method: init?.method ?? 'GET',
+      url,
+    });
+    const answer = answers.shift() ?? { json: {} };
+    return new Response(JSON.stringify(answer.json), {
+      status: answer.status ?? 200,
+    });
+  };
+  return { calls, fetch };
+}
+
+describe('testflight notes', () => {
+  test('the token is an ES256 JWT App Store Connect accepts', () => {
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const pem = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
+    const token = apiToken(
+      { issuerId: 'issuer', keyId: 'KEY123', privateKey: pem },
+      1_000,
+    );
+    const [header, payload, signature] = token.split('.');
+    expect(JSON.parse(Buffer.from(header ?? '', 'base64url').toString())).toEqual({
+      alg: 'ES256',
+      kid: 'KEY123',
+      typ: 'JWT',
+    });
+    expect(JSON.parse(Buffer.from(payload ?? '', 'base64url').toString())).toEqual({
+      aud: 'appstoreconnect-v1',
+      exp: 2_200,
+      iat: 1_000,
+      iss: 'issuer',
+    });
+    expect(
+      verify(
+        'sha256',
+        Buffer.from(`${header}.${payload}`),
+        { dsaEncoding: 'ieee-p1363', key: createPublicKey(privateKey) },
+        Buffer.from(signature ?? '', 'base64url'),
+      ),
+    ).toBe(true);
+  });
+
+  test('a long note is cut on a line to the limit', () => {
+    const note = Array.from({ length: 500 }, (_, i) => `- change ${i}`).join(
+      '\n',
+    );
+    const fitted = fitNote(note);
+    expect(fitted.length).toBeLessThanOrEqual(MAX_NOTE);
+    expect(fitted.endsWith('\n…')).toBe(true);
+    expect(fitNote('  short\n')).toBe('short');
+  });
+
+  const saved = (whatsNew: string) => ({
+    json: {
+      data: [{ attributes: { locale: 'en-US', whatsNew }, id: 'loc1' }],
+    },
+  });
+  const quick = { pauseMs: 0, sleep: async () => {} };
+
+  test('it creates the en-US note when the build has none', async () => {
+    const { calls, fetch } = fakeFetch([
+      { json: { data: [] } },
+      { json: {} },
+      saved('New\n- Widgets'),
+    ]);
+    await setBuildNote({
+      buildId: 'b1',
+      fetch,
+      note: 'New\n- Widgets',
+      token: 't',
+    });
+    expect(calls[1]).toEqual({
+      body: {
+        data: {
+          attributes: { locale: 'en-US', whatsNew: 'New\n- Widgets' },
+          relationships: { build: { data: { id: 'b1', type: 'builds' } } },
+          type: 'betaBuildLocalizations',
+        },
+      },
+      method: 'POST',
+      url: `${API}/betaBuildLocalizations`,
+    });
+  });
+
+  test('it updates the empty en-US note Apple made', async () => {
+    const { calls, fetch } = fakeFetch([
+      {
+        json: {
+          data: [
+            { attributes: { locale: 'en-US', whatsNew: null }, id: 'loc1' },
+          ],
+        },
+      },
+      { json: {} },
+      saved('Fixed'),
+    ]);
+    await setBuildNote({ buildId: 'b1', fetch, note: 'Fixed', token: 't' });
+    expect(calls[1]?.method).toBe('PATCH');
+    expect(calls[1]?.url).toBe(`${API}/betaBuildLocalizations/loc1`);
+    expect(calls).toHaveLength(3);
+  });
+
+  test('a note Apple made while it was saving is updated, not lost', async () => {
+    const { calls, fetch } = fakeFetch([
+      { json: { data: [] } },
+      { json: { errors: [{ detail: 'already exists' }] }, status: 409 },
+      saved(''),
+      { json: {} },
+      saved('Fixed'),
+    ]);
+    await setBuildNote({
+      buildId: 'b1',
+      fetch,
+      note: 'Fixed',
+      token: 't',
+      ...quick,
+    });
+    expect(calls.map((call) => call.method)).toEqual([
+      'GET',
+      'POST',
+      'GET',
+      'PATCH',
+      'GET',
+    ]);
+  });
+
+  test('a save that does not read back is tried again', async () => {
+    const { calls, fetch } = fakeFetch([
+      saved(''),
+      { json: {} },
+      saved(''),
+      saved(''),
+      { json: {} },
+      saved('Fixed'),
+    ]);
+    await setBuildNote({
+      buildId: 'b1',
+      fetch,
+      note: 'Fixed',
+      token: 't',
+      ...quick,
+    });
+    expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(2);
+  });
+
+  test('a note already set is left alone', async () => {
+    const { calls, fetch } = fakeFetch([saved('Fixed')]);
+    await setBuildNote({ buildId: 'b1', fetch, note: 'Fixed', token: 't' });
+    expect(calls).toHaveLength(1);
+  });
+
+  test('symbols App Store Connect refuses become words or go', () => {
+    expect(cleanNote('• ✕ and ✓ on the time wheel')).toBe(
+      '• X and checkmark on the time wheel',
+    );
+    expect(cleanNote('• Orders → delivery 🎁, 4 oz — 50%… “ok”')).toBe(
+      '• Orders to delivery, 4 oz — 50%… “ok”',
+    );
+    expect(fitNote('This build\n• ✓ done')).toBe(
+      'This build\n• checkmark done',
+    );
+  });
+
+  test('a symbol Apple names as invalid is dropped and the save tried again', async () => {
+    const { calls, fetch } = fakeFetch([
+      { json: { data: [] } },
+      {
+        json: {
+          errors: [
+            { detail: "Text for whatsNew contains invalid characters:'[Ω]'." },
+          ],
+        },
+        status: 409,
+      },
+      { json: { data: [] } },
+      { json: {} },
+      { json: { data: [] } },
+    ]);
+    await expect(
+      setBuildNote({
+        buildId: 'b1',
+        fetch,
+        note: 'Rain Ω day',
+        token: 't',
+        tries: 2,
+        ...quick,
+      }),
+    ).rejects.toThrow('did not read back');
+    expect(calls[3]?.body).toMatchObject({
+      data: { attributes: { whatsNew: 'Rain  day' } },
+    });
+  });
+
+  test("a save refused every time is an error with Apple's reason", async () => {
+    const { fetch } = fakeFetch(
+      Array.from({ length: 4 }, (_, i) =>
+        i % 2 === 0
+          ? { json: { data: [] } }
+          : { json: { errors: [{ detail: 'no' }] }, status: 409 },
+      ),
+    );
+    await expect(
+      setBuildNote({
+        buildId: 'b1',
+        fetch,
+        note: 'x',
+        token: 't',
+        tries: 2,
+        ...quick,
+      }),
+    ).rejects.toThrow('409 no');
+  });
+
+  test('it waits for the uploaded build to appear', async () => {
+    const { calls, fetch } = fakeFetch([
+      { json: { data: [{ id: 'app1' }] } },
+      { json: { data: [] } },
+      { json: { data: [{ id: 'build1' }] } },
+    ]);
+    const id = await findBuild({
+      buildNumber: '202611281200',
+      fetch,
+      pollMs: 0,
+      sleep: async () => {},
+      token: () => 't',
+      waitMs: 60_000,
+    });
+    expect(id).toBe('build1');
+    expect(calls[2]?.url).toContain('filter[app]=app1');
+    expect(calls[2]?.url).toContain('filter[version]=202611281200');
+  });
+});

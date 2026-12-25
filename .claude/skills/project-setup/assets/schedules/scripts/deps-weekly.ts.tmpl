@@ -1,0 +1,285 @@
+#!/usr/bin/env bun
+// Weekly dependency check for the Claude routine that replaces Renovate.
+// Lists every pinned npm dependency in the root catalog and the workspace
+// manifests, compares it with the registry, and sorts the updates into one
+// patch/minor group and a list of majors. `--apply` writes the patch/minor
+// group into the manifests; run `bun install` afterwards.
+//
+//   bun scripts/deps-weekly.ts            report only
+//   bun scripts/deps-weekly.ts --apply    write patch/minor updates
+//   bun scripts/deps-weekly.ts --json     machine-readable report
+//   bun scripts/deps-weekly.ts --apply-major <name>   write one major
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const root = join(import.meta.dir, '..');
+const args = process.argv.slice(2);
+const apply = args.includes('--apply');
+const asJson = args.includes('--json');
+const majorIndex = args.indexOf('--apply-major');
+const majorName = majorIndex >= 0 ? args[majorIndex + 1] : undefined;
+
+const sections = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+] as const;
+
+type Manifest = Record<string, unknown> & {
+  catalog?: Record<string, string>;
+  patchedDependencies?: Record<string, string>;
+};
+
+type Use = { file: string; section: string; spec: string };
+
+type Semver = { major: number; minor: number; patch: number };
+
+function parse(version: string): Semver | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+  };
+}
+
+function compare(a: Semver, b: Semver): number {
+  return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
+}
+
+// 0.x minors break as often as majors do, so they count as majors here.
+function line(v: Semver): string {
+  return v.major === 0 ? `0.${v.minor}` : String(v.major);
+}
+
+function splitSpec(spec: string): { prefix: string; version: string } | null {
+  const match = /^([\^~]?)(\d+\.\d+\.\d+)$/.exec(spec);
+  return match ? { prefix: match[1] ?? '', version: match[2] ?? '' } : null;
+}
+
+function manifestFiles(): string[] {
+  const files = ['package.json'];
+  for (const dir of ['apps', 'packages', 'tooling']) {
+    const base = join(root, dir);
+    if (!existsSync(base)) continue;
+    for (const entry of readdirSync(base)) {
+      const file = join(dir, entry, 'package.json');
+      if (existsSync(join(root, file))) files.push(file);
+    }
+  }
+  return files;
+}
+
+function read(file: string): Manifest {
+  return JSON.parse(readFileSync(join(root, file), 'utf8')) as Manifest;
+}
+
+const rootManifest = read('package.json');
+const patched = new Set(
+  Object.keys(rootManifest.patchedDependencies ?? {}).map((key) =>
+    key.slice(0, key.lastIndexOf('@')),
+  ),
+);
+
+// Packages the weekly run leaves alone, each with the reason and the issue
+// or PR that will move it. Remove an entry once that work lands.
+const holdsFile = join(root, 'scripts/deps-weekly-holds.json');
+const holds: Record<string, string> = existsSync(holdsFile)
+  ? (JSON.parse(readFileSync(holdsFile, 'utf8')) as Record<string, string>)
+  : {};
+
+const uses = new Map<string, Use[]>();
+function note(name: string, use: Use) {
+  if (name.startsWith('{{SCOPE}}/')) return;
+  const list = uses.get(name) ?? [];
+  list.push(use);
+  uses.set(name, list);
+}
+
+for (const [name, spec] of Object.entries(rootManifest.catalog ?? {})) {
+  note(name, { file: 'package.json', section: 'catalog', spec });
+}
+for (const file of manifestFiles()) {
+  const manifest = read(file);
+  for (const section of sections) {
+    const deps = manifest[section] as Record<string, string> | undefined;
+    for (const [name, spec] of Object.entries(deps ?? {}))
+      note(name, { file, section, spec });
+  }
+}
+
+type Packument = {
+  'dist-tags'?: Record<string, string>;
+  versions?: Record<string, { deprecated?: string }>;
+};
+
+async function packument(name: string): Promise<Packument | null> {
+  const url = `https://registry.npmjs.org/${name.replace('/', '%2F')}`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = await fetch(url, {
+      headers: { accept: 'application/vnd.npm.install-v1+json' },
+    });
+    if (response.ok) return (await response.json()) as Packument;
+    if (response.status === 404) return null;
+    await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+  }
+  return null;
+}
+
+type Update = {
+  name: string;
+  from: string;
+  to: string;
+  kind: 'patch' | 'minor' | 'major';
+  files: string[];
+};
+
+const minorUpdates: Update[] = [];
+const majorUpdates: Update[] = [];
+const skipped: { name: string; reason: string }[] = [];
+
+const names = [...uses.keys()].sort();
+const results = await Promise.all(
+  names.map(async (name) => [name, await packument(name)] as const),
+);
+
+for (const [name, doc] of results) {
+  const list = uses.get(name) ?? [];
+  const pinned = list
+    .map((use) => splitSpec(use.spec))
+    .filter((value) => value !== null);
+  if (pinned.length === 0) continue; // workspace:, catalog:, npm:, git or tag specs
+  if (!doc?.versions) {
+    skipped.push({ name, reason: 'registry lookup failed' });
+    continue;
+  }
+  const current = pinned
+    .map((value) => parse(value.version))
+    .filter((value) => value !== null);
+  const lowest = current.sort(compare)[0];
+  if (!lowest) continue;
+  const latestTag = parse(doc['dist-tags']?.latest ?? '');
+  const stable = Object.entries(doc.versions)
+    .filter(([, meta]) => !meta.deprecated)
+    .map(([version]) => parse(version))
+    .filter((value): value is Semver => value !== null)
+    .filter((value) => !latestTag || compare(value, latestTag) <= 0)
+    .sort(compare);
+  const files = [
+    ...new Set(
+      list.map(
+        (use) => `${use.file}${use.section === 'catalog' ? ' (catalog)' : ''}`,
+      ),
+    ),
+  ];
+  const sameLine = stable
+    .filter((value) => line(value) === line(lowest))
+    .at(-1);
+  const newest = stable.at(-1);
+  const show = (v: Semver) => `${v.major}.${v.minor}.${v.patch}`;
+  if (sameLine && compare(sameLine, lowest) > 0) {
+    if (holds[name]) {
+      skipped.push({
+        name,
+        reason: `held: ${show(lowest)} -> ${show(sameLine)} (${holds[name]})`,
+      });
+    } else if (patched.has(name)) {
+      skipped.push({
+        name,
+        reason: `patched dependency: ${show(lowest)} -> ${show(sameLine)} needs a re-made patch`,
+      });
+    } else {
+      const kind =
+        sameLine.minor !== lowest.minor || sameLine.major !== lowest.major
+          ? 'minor'
+          : 'patch';
+      minorUpdates.push({
+        files,
+        from: show(lowest),
+        kind,
+        name,
+        to: show(sameLine),
+      });
+    }
+  }
+  if (
+    !holds[name] &&
+    newest &&
+    line(newest) !== line(lowest) &&
+    compare(newest, lowest) > 0
+  ) {
+    majorUpdates.push({
+      files,
+      from: show(lowest),
+      kind: 'major',
+      name,
+      to: show(newest),
+    });
+  }
+}
+
+function write(targets: Update[]) {
+  const byName = new Map(targets.map((update) => [update.name, update.to]));
+  for (const file of manifestFiles()) {
+    const path = join(root, file);
+    const text = readFileSync(path, 'utf8');
+    const manifest = JSON.parse(text) as Manifest;
+    let changed = false;
+    const blocks: [string, Record<string, string> | undefined][] = [
+      ['catalog', file === 'package.json' ? manifest.catalog : undefined],
+      ...sections.map(
+        (section) =>
+          [
+            section,
+            manifest[section] as Record<string, string> | undefined,
+          ] as [string, Record<string, string> | undefined],
+      ),
+    ];
+    for (const [, deps] of blocks) {
+      if (!deps) continue;
+      for (const [name, spec] of Object.entries(deps)) {
+        const to = byName.get(name);
+        const parts = splitSpec(spec);
+        if (!to || !parts || parts.version === to) continue;
+        deps[name] = `${parts.prefix}${to}`;
+        changed = true;
+      }
+    }
+    if (changed) writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
+  }
+}
+
+if (apply) write(minorUpdates);
+if (majorName) {
+  const major = majorUpdates.find((update) => update.name === majorName);
+  if (!major) {
+    console.error(`No major update found for ${majorName}`);
+    process.exit(1);
+  }
+  write([major]);
+}
+
+if (asJson) {
+  console.log(
+    JSON.stringify(
+      { major: majorUpdates, minor: minorUpdates, skipped },
+      null,
+      2,
+    ),
+  );
+} else {
+  console.log(
+    `Patch and minor (${minorUpdates.length})${apply ? ', written' : ''}:`,
+  );
+  for (const u of minorUpdates)
+    console.log(`  ${u.name} ${u.from} -> ${u.to} (${u.kind})`);
+  console.log(
+    `\nMajors (${majorUpdates.length}), one PR each after reading the release notes:`,
+  );
+  for (const u of majorUpdates) console.log(`  ${u.name} ${u.from} -> ${u.to}`);
+  if (skipped.length) {
+    console.log(`\nSkipped (${skipped.length}):`);
+    for (const s of skipped) console.log(`  ${s.name}: ${s.reason}`);
+  }
+}

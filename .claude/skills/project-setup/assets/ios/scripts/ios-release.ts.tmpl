@@ -1,0 +1,326 @@
+/**
+ * Archive and export the {{APP}} iPhone app for TestFlight, on a Mac.
+ *
+ *   bun scripts/ios-release.ts [--team <TEAMID>] [--build-number <n>] [--upload] [--dry-run]
+ *
+ * By default it only exports: export-options.plist writes an .ipa to
+ * apps/ios/build/export. `--upload` uses export-options-upload.plist, which
+ * sends the build to App Store Connect for internal TestFlight; the Mac's
+ * TestFlight agent (scripts/ios-testflight-mac.ts) passes it.
+ * The team defaults to {{OWNER}}'s personal Apple Developer team, which owns the
+ * registered app id {{BUNDLE_ID}}.
+ *
+ * With APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID and
+ * APP_STORE_CONNECT_PRIVATE_KEY set (the Mac agent runs it through
+ * scripts/agent-secrets.sh), xcodebuild signs in with that App Store Connect
+ * key instead of Xcode's Apple Account, whose session expires on its own and
+ * stopped uploads for days. xcodebuild reads the key only from a
+ * file, so the .p8 goes to a private temporary folder for this one run and is
+ * deleted when it ends, failed or not (docs/agents/secrets.md).
+ *
+ * With that key an upload first asks Apple whether main's version still takes
+ * builds (scripts/app-store-version.ts) and builds the next version when it
+ * doesn't. An upload that fails leaves its reason in apps/ios/build/testflight-error.txt.
+ */
+
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { acquire } from '../apps/ios/scripts/simulator-queue';
+import {
+  marketingVersion,
+  openVersion,
+  storeVersions,
+} from './app-store-version';
+
+export const IOS_DIR = 'apps/ios';
+export const SCHEME = '{{APP}}';
+export const PROJECT = '{{APP}}.xcodeproj';
+export const EXPORT_OPTIONS = 'release/export-options.plist';
+export const UPLOAD_OPTIONS = 'release/export-options-upload.plist';
+/** Why the last upload failed, for the TestFlight agent. */
+export const ERROR_FILE = join(IOS_DIR, 'build', 'testflight-error.txt');
+export const DEFAULT_TEAM = '{{APPLE_TEAM}}';
+
+/**
+ * Bundle ids registered as App IDs in {{OWNER}}'s Apple Developer team. Signing a
+ * target whose id is not registered fails every TestFlight archive, so a
+ * shipping target in apps/ios/project.yml must be listed here, and registered
+ * first.
+ */
+export const REGISTERED_BUNDLE_IDS: readonly string[] = ['{{BUNDLE_ID}}'];
+
+/**
+ * The bundle ids of the targets that ship (apps and extensions, not tests)
+ * in an XcodeGen project.yml.
+ */
+export function shippingBundleIds(projectYml: string): string[] {
+  const ids: string[] = [];
+  let type: string | undefined;
+  for (const line of projectYml.split('\n')) {
+    if (/^ {2}[A-Za-z][\w-]*:\s*$/.test(line)) type = undefined;
+    const typeMatch = line.match(/^ {4}type:\s*([\w.-]+)/);
+    if (typeMatch) type = typeMatch[1];
+    const idMatch = line.match(/PRODUCT_BUNDLE_IDENTIFIER:\s*([\w.-]+)/);
+    if (
+      idMatch?.[1] &&
+      (type?.startsWith('application') || type?.startsWith('app-extension'))
+    ) {
+      ids.push(idMatch[1]);
+    }
+  }
+  return ids;
+}
+
+export type ReleaseOptions = {
+  team: string;
+  buildNumber: string;
+  /** In place of the version in Config/Base.xcconfig. */
+  marketingVersion?: string;
+  /** Send the export to App Store Connect (internal TestFlight). */
+  upload?: boolean;
+  /** Sign in with an App Store Connect key file instead of Xcode's account. */
+  authenticationKey?: AuthenticationKey;
+};
+
+export type AuthenticationKey = { path: string; id: string; issuerId: string };
+
+/** xcodebuild's flags for signing in with an App Store Connect key. */
+export function authenticationArgs(key?: AuthenticationKey): string[] {
+  if (!key) return [];
+  return [
+    '-authenticationKeyPath',
+    key.path,
+    '-authenticationKeyID',
+    key.id,
+    '-authenticationKeyIssuerID',
+    key.issuerId,
+  ];
+}
+
+/**
+ * Writes the App Store Connect key from the environment to a private
+ * temporary file and returns it with a cleanup, or nothing when the key is
+ * not set. The file is readable only by this user and removed by `remove`.
+ */
+export function authenticationKeyFromEnv(
+  env: Record<string, string | undefined>,
+): { key: AuthenticationKey; remove: () => void } | undefined {
+  const id = env.APP_STORE_CONNECT_KEY_ID;
+  const issuerId = env.APP_STORE_CONNECT_ISSUER_ID;
+  const privateKey = env.APP_STORE_CONNECT_PRIVATE_KEY;
+  if (!id || !issuerId || !privateKey) return undefined;
+  const dir = mkdtempSync(join(tmpdir(), '{{SLUG}}-asc-'));
+  const path = join(dir, `AuthKey_${id}.p8`);
+  const remove = () => rmSync(dir, { force: true, recursive: true });
+  try {
+    writeFileSync(path, `${privateKey.replace(/\\n/g, '\n').trim()}\n`, {
+      mode: 0o600,
+    });
+  } catch (error) {
+    remove();
+    throw error;
+  }
+  return { key: { id, issuerId, path }, remove };
+}
+
+/** A team id is ten upper-case letters or digits. */
+export function isTeamId(value: string): boolean {
+  return /^[A-Z0-9]{10}$/.test(value);
+}
+
+/** UTC timestamp build number, always increasing, e.g. 202611252105. */
+export function defaultBuildNumber(now: Date): string {
+  return now.toISOString().replace(/[-:T]/g, '').slice(0, 12);
+}
+
+/** The commands to run inside apps/ios, in order. */
+export function releaseCommands(options: ReleaseOptions): string[][] {
+  if (!isTeamId(options.team)) {
+    throw new Error(`Not an Apple team id: ${options.team}`);
+  }
+  if (!/^\d{1,18}$/.test(options.buildNumber)) {
+    throw new Error(`Build number must be digits: ${options.buildNumber}`);
+  }
+  const archivePath = 'build/{{APP}}.xcarchive';
+  return [
+    ['xcodegen', 'generate'],
+    [
+      'xcodebuild',
+      '-project',
+      PROJECT,
+      '-scheme',
+      SCHEME,
+      '-configuration',
+      'Release',
+      '-destination',
+      'generic/platform=iOS',
+      '-archivePath',
+      archivePath,
+      '-allowProvisioningUpdates',
+      ...authenticationArgs(options.authenticationKey),
+      `DEVELOPMENT_TEAM=${options.team}`,
+      `CURRENT_PROJECT_VERSION=${options.buildNumber}`,
+      ...(options.marketingVersion
+        ? [`MARKETING_VERSION=${options.marketingVersion}`]
+        : []),
+      'archive',
+    ],
+    [
+      'xcodebuild',
+      '-exportArchive',
+      '-archivePath',
+      archivePath,
+      '-exportOptionsPlist',
+      options.upload ? UPLOAD_OPTIONS : EXPORT_OPTIONS,
+      '-exportPath',
+      'build/export',
+      '-allowProvisioningUpdates',
+      ...authenticationArgs(options.authenticationKey),
+    ],
+  ];
+}
+
+/** The line that says why, from an xcodebuild run's output. */
+export function failureLine(output: string): string {
+  const lines = output.split('\n').map((line) => line.trim());
+  return (
+    lines.findLast((line) => /\berror: ./i.test(line)) ??
+    lines.findLast((line) => /\bfailed\b/i.test(line)) ??
+    'no reason given'
+  ).slice(0, 500);
+}
+
+/**
+ * The version to build in place of main's, when Apple has closed main's.
+ * A lookup that fails leaves main's version: the upload may still work.
+ */
+async function versionInstead(): Promise<string | undefined> {
+  const keyId = process.env.APP_STORE_CONNECT_KEY_ID;
+  const issuerId = process.env.APP_STORE_CONNECT_ISSUER_ID;
+  const privateKey = process.env.APP_STORE_CONNECT_PRIVATE_KEY;
+  const own = marketingVersion(
+    readFileSync(join(IOS_DIR, 'Config/Base.xcconfig'), 'utf8'),
+  );
+  if (!keyId || !issuerId || !privateKey || !own) return undefined;
+  try {
+    const open = openVersion(
+      own,
+      await storeVersions({ issuerId, keyId, privateKey }),
+    );
+    if (open === own) return undefined;
+    console.warn(
+      `Warning: Apple takes no more builds of ${own}, so this one is ${open}. Raise MARKETING_VERSION on main (docs/agents/ios-mac.md, TestFlight).`,
+    );
+    return open;
+  } catch (error) {
+    console.warn(`Could not check ${own} with Apple: ${String(error)}`);
+    return undefined;
+  }
+}
+
+/** Passes a command's output through and keeps the end of it. */
+async function echo(
+  from: ReadableStream<Uint8Array>,
+  to: NodeJS.WriteStream,
+  keep: (text: string) => void,
+) {
+  const decoder = new TextDecoder();
+  for await (const chunk of from) {
+    to.write(chunk);
+    keep(decoder.decode(chunk, { stream: true }));
+  }
+}
+
+function argValue(args: string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+async function main(args: string[]) {
+  const team =
+    argValue(args, '--team') ?? process.env.{{ENV}}_IOS_TEAM ?? DEFAULT_TEAM;
+  const buildNumber =
+    argValue(args, '--build-number') ?? defaultBuildNumber(new Date());
+  const upload = args.includes('--upload');
+  const dryRun = args.includes('--dry-run');
+  // An archive builds for a device and boots no simulator. A hand-run archive
+  // still waits in the queue like a test run, but the TestFlight agent's
+  // upload does not: it once sat over an hour behind one UI test, and its
+  // own lock (.testflight-lock) already keeps it to one at a time.
+  if (!dryRun && !upload) await acquire('bun ios:archive');
+  const signIn = dryRun ? undefined : authenticationKeyFromEnv(process.env);
+  console.log(
+    signIn
+      ? `Signing in with App Store Connect key ${signIn.key.id}.`
+      : "Signing in with Xcode's Apple Account (no App Store Connect key set).",
+  );
+  const commands = releaseCommands({
+    authenticationKey: signIn?.key,
+    buildNumber,
+    marketingVersion: upload && !dryRun ? await versionInstead() : undefined,
+    team,
+    upload,
+  });
+  const removeKey = () => signIn?.remove();
+  process.once('SIGINT', () => {
+    removeKey();
+    process.exit(130);
+  });
+  process.once('SIGTERM', () => {
+    removeKey();
+    process.exit(143);
+  });
+  let failed = 0;
+  if (upload && !dryRun) rmSync(ERROR_FILE, { force: true });
+  try {
+    for (const command of commands) {
+      console.log(`$ (cd ${IOS_DIR} && ${command.join(' ')})`);
+      if (dryRun) continue;
+      const child = Bun.spawn(command, {
+        cwd: IOS_DIR,
+        stderr: 'pipe',
+        stdout: 'pipe',
+      });
+      let tail = '';
+      const keep = (text: string) => {
+        tail = (tail + text).slice(-200_000);
+      };
+      await Promise.all([
+        echo(child.stdout, process.stdout, keep),
+        echo(child.stderr, process.stderr, keep),
+      ]);
+      const code = await child.exited;
+      if (code !== 0) {
+        if (upload) {
+          mkdirSync(join(IOS_DIR, 'build'), { recursive: true });
+          writeFileSync(ERROR_FILE, `${failureLine(tail)}\n`);
+        }
+        failed = code;
+        break;
+      }
+    }
+  } finally {
+    removeKey();
+  }
+  if (failed !== 0) process.exit(failed);
+  if (!args.includes('--dry-run')) {
+    if (upload) {
+      console.log(`Uploaded build ${buildNumber} to App Store Connect.`);
+      return;
+    }
+    console.log(
+      `Exported to ${IOS_DIR}/build/export. Nothing was uploaded; upload with Xcode Organizer or Transporter.`,
+    );
+  }
+}
+
+if (import.meta.main) {
+  await main(process.argv.slice(2));
+}

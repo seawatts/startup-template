@@ -1,0 +1,44 @@
+---
+name: upkeep
+description: Weekly upkeep for {{APP}}. Fixes the causes of flaky tests, then takes one turn at size, check speed, docs or dead code. Use for the weekly upkeep run, or when asked to fix flaky tests, speed up checks, shrink the app, or clean up docs or code.
+---
+
+# Weekly upkeep
+
+Goal: the code and its tools get a little better every week, with a number that shows it. At most three pull requests: two flaky tests and one turn. Nothing worth a pull request is a good result.
+
+## 0. Before you start
+
+Read the upkeep note in project memory (last turn, last numbers, what to skip). Leave alone what an open pull request or a running thread has, and the lockfile while the week's dependency update is open. Stop with one line on a p0 or a red `main`.
+
+## 1. Flaky tests, every week
+
+{{#IOS_RUNNER}}
+`bun scripts/flaky-tests.ts` reads two weeks of nightly iPhone runs and lists tests that passed on a second try or keep coming back.
+{{/IOS_RUNNER}}
+Collect the flakes noted by the full regression, and any test a premerge had to run twice.
+
+1. Drop what a later commit already fixed.
+2. Group by cause: ten tests that fail on the same line are one flake. At most two causes a week.
+3. Find the cause before changing anything. The usual ones: the real clock, acting before the thing is on screen, state shared between tests, their order, a global count, a real network call.
+4. If a customer could hit it too, fix the product and leave the test alone.
+5. Fix the cause. Never skip, loosen or quarantine the test, raise a retry count, or add a sleep.
+6. Prove it: 20 runs in a row, and once with its neighbors. Say what to look for next week.
+7. No cause in about an hour: file `Flaky test: <name>` with what was ruled out.
+
+Start each run by checking that last week's fixes held.
+
+## 2. One turn
+
+Take the turn after the last one in the note. Measure, change, measure the same way again. If the first number shows nothing worth doing, record it and stop.
+
+| Turn | Job | Measure | Look for |
+| --- | --- | --- | --- |
+| 1 | Size | The compressed scripts and styles in `apps/web-app/.next/static` after a production build, and the largest files in `public`. For an iPhone app, `scripts/app-size.ts`. | Pictures larger than they are shown, unused fonts and videos, a library in the browser for one small thing. |
+| 2 | Check speed | `bun premerge --all`, step by step. | The slowest step first: tests that build their own database or wait on real time, work done twice, a check that reads more than it needs. Never drop coverage. |
+| 3 | Docs | Every path, command and link in `CLAUDE.md`, `docs/agents/` and the skills, against the code. | Things renamed or removed, two files that disagree, a rule the code broke (file an issue; don't rewrite the rule). |
+| 4 | Dead code | `bunx knip --no-exit-code`, and helpers written twice. | What has no caller anywhere: search the whole repository first. A database column, a public address or an API route an older app may call is never dead here. |
+
+## 3. Ship and report
+
+One pull request at a time through [merge-pull-request](../merge-pull-request/SKILL.md), with the before and after numbers. Post one short reply only when something merged, failed or needs {{OWNER}}, leading with the result. Then update the note: date, turn, numbers, flakes fixed, what to skip.

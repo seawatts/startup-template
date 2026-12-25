@@ -1,0 +1,79 @@
+/**
+ * Splits the nightly iPhone suite (.github/workflows/ios-nightly.yml) across
+ * the Mac's lanes. One lane can need hours for all of it, so a night never
+ * reaches the last classes; each shard is one job on one lane, with its own
+ * simulator.
+ *
+ *   bun scripts/ios-nightly-shards.ts 1 4   # shard 1 of 4: -only-testing args
+ *
+ * The classes are read from the sources, so a new one joins a shard by itself.
+ */
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const UI_TESTS = join(import.meta.dir, '../apps/ios/UITests');
+
+/** The app's unit and render tests, which stay together in one shard. */
+export const UNIT_TESTS = '{{APP}}Tests';
+
+/**
+ * Minutes a target or class takes on the Mac, for the long ones that matter to
+ * the balance: add a class once one shard runs much longer than the rest. A
+ * wrong number only makes shards uneven.
+ */
+const MINUTES: Record<string, number> = {
+  [UNIT_TESTS]: 10,
+};
+/** What the other classes take on average. */
+const USUAL_MINUTES = 1.5;
+
+const minutes = (target: string) => MINUTES[target] ?? USUAL_MINUTES;
+
+/** Every test class in `sources`, as xcodebuild names it. */
+export function uiTestClasses(sources: string[]): string[] {
+  return sources
+    .flatMap((source) => [
+      ...source.matchAll(/^(?:final )?class (\w+)\s*:\s*XCTestCase\b/gm),
+    ])
+    .map((match) => `{{APP}}UITests/${match[1]}`)
+    .sort();
+}
+
+/** Everything the nightly runs: the unit tests and each UI test class. */
+export function nightlyTargets(folder = UI_TESTS): string[] {
+  if (!existsSync(folder)) return [UNIT_TESTS];
+  const sources = readdirSync(folder, { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith('.swift'))
+    .map((name) => readFileSync(join(folder, name), 'utf8'));
+  return [UNIT_TESTS, ...uiTestClasses(sources)];
+}
+
+/** `targets` in `count` shards of about the same length: longest first, each
+ * to the shard with the least so far. */
+export function shards(targets: string[], count: number): string[][] {
+  const plan = Array.from({ length: count }, () => ({
+    targets: [] as string[],
+    total: 0,
+  }));
+  const longestFirst = [...targets].sort(
+    (a, b) => minutes(b) - minutes(a) || a.localeCompare(b),
+  );
+  for (const target of longestFirst) {
+    const lightest = plan.reduce((a, b) => (b.total < a.total ? b : a));
+    lightest.targets.push(target);
+    lightest.total += minutes(target);
+  }
+  return plan.map((shard) => shard.targets);
+}
+
+if (import.meta.main) {
+  const shard = Number(process.argv[2]);
+  const count = Number(process.argv[3]);
+  if (!(shard >= 1 && shard <= count)) {
+    console.error('usage: bun scripts/ios-nightly-shards.ts <shard> <count>');
+    process.exit(1);
+  }
+  const mine = shards(nightlyTargets(), count)[shard - 1] ?? [];
+  for (const target of mine) console.log(`-only-testing:${target}`);
+}

@@ -1,0 +1,16 @@
+---
+name: full-regression
+description: Runs every check on {{APP}}'s main branch from nothing. Use for the full regression run, or when asked to prove main is good.
+---
+
+# Full regression
+
+Premerge skips a check whose files haven't changed since it passed. This run proves that is still true.
+
+1. Fresh `origin/main`, `bun install --frozen-lockfile`. In a cloud session, `apt-get install -y strace` for the audit of what each check reads.
+2. `bun regression`. Run nothing else heavy beside it.
+3. On a failure:
+   - The audit names a file a check's `reads` rule leaves out: add it in `scripts/checks/list.ts`.
+   - Run only the failing step once more. If it passes, note the flake in project memory for [upkeep](../upkeep/SKILL.md).
+   - Otherwise find the commit that broke it since the last green one, and file a `priority:p1` bug with the check, the commit and the likely file. Never skip a test to get green.
+4. Save the date and commit of the last green run in project memory. Report one line on a pass; on a failure, the checks, the issue and the thread asked for.

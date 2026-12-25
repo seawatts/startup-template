@@ -1,0 +1,25 @@
+// The Mac's own GitHub runners (scripts/ios-runner-mac.ts): each registers with
+// the {{SLUG}}-ios label without showing its token.
+import { expect, test } from 'bun:test';
+import { configArgs, LABEL, runnerAsset, runnerDir } from '../ios-runner-mac';
+
+test('the iPhone runner registers with its own label', () => {
+  expect(runnerAsset('2.330.0', 'arm64')).toBe(
+    'https://github.com/actions/runner/releases/download/v2.330.0/actions-runner-osx-arm64-2.330.0.tar.gz',
+  );
+  const args = configArgs('secret', '{{OWNER}}-MacBook.local');
+  expect(args).toContain('--unattended');
+  expect(args[args.indexOf('--labels') + 1]).toBe(LABEL);
+  expect(LABEL).toBe('{{SLUG}}-ios');
+  expect(args[args.indexOf('--name') + 1]).toBe('{{OWNER}}-MacBook-{{SLUG}}-ios');
+  // The token goes last and is never printed by run().
+  expect(args.slice(-2)).toEqual(['--token', 'secret']);
+});
+
+test('one runner per lane, each in its own folder with its own name', () => {
+  expect(runnerDir(1, '/Users/x')).toBe('/Users/x/actions-runner-{{SLUG}}-ios');
+  expect(runnerDir(3, '/Users/x')).toBe('/Users/x/actions-runner-{{SLUG}}-ios-3');
+  const third = configArgs('t', 'Mac.local', 3);
+  expect(third[third.indexOf('--name') + 1]).toBe('Mac-{{SLUG}}-ios-3');
+  expect(third[third.indexOf('--labels') + 1]).toBe(LABEL);
+});

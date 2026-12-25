@@ -2,7 +2,7 @@
 
 A scheduled Claude routine that turns yesterday's production errors into GitHub issues and fix threads. It reads the error tracker and the hosts' own runtime errors, files or reopens one issue per new cause, and asks for a thread that fixes each one. It never fixes code, pushes, retries jobs or changes the error tracker itself.
 
-It is the "daily triage" in [observability.md](observability.md#errors). Copy the prompt below into the Claude project that works on your app, fill in the blanks, and create it as a daily routine.
+It is the "daily triage" in [observability.md](observability.md#errors). The `project-setup` skill installs a fuller daily triage as a skill, with the other scheduled runs beside it ([scheduled runs](../../.claude/skills/project-setup/references/schedules.md)); it uses the steps of this prompt. To run error triage alone, copy the prompt below into the Claude project that works on your app, fill in the blanks, and create it as a daily routine.
 
 ## What it needs
 

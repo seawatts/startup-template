@@ -1,0 +1,71 @@
+// The nightly iPhone suite's split across the Mac's lanes
+// (scripts/ios-nightly-shards.ts): nothing left out, nothing run twice.
+import { expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  nightlyTargets,
+  shards,
+  UNIT_TESTS,
+  uiTestClasses,
+} from '../ios-nightly-shards';
+
+const ROOT = join(import.meta.dir, '../..');
+const workflow = readFileSync(
+  join(ROOT, '.github/workflows/ios-nightly.yml'),
+  'utf8',
+);
+
+test('finds test classes, not the helpers beside them', () => {
+  expect(
+    uiTestClasses([
+      'final class BUITests: XCTestCase {\n}\nfinal class TestApp: XCUIApplication {}',
+      '@MainActor\nclass AUITests : XCTestCase {',
+    ]),
+  ).toEqual(['{{APP}}UITests/AUITests', '{{APP}}UITests/BUITests']);
+});
+
+test('every UI test file is in the night', () => {
+  const targets = nightlyTargets();
+  expect(targets).toContain(UNIT_TESTS);
+  const folder = join(ROOT, 'apps/ios/UITests');
+  if (!existsSync(folder)) return;
+  const files = readdirSync(folder, { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith('.swift'))
+    .filter((name) =>
+      /\bfunc test\w*\(/.test(readFileSync(join(folder, name), 'utf8')),
+    );
+  // A test in a class the split can't read would silently never run.
+  for (const name of files) {
+    const found = uiTestClasses([readFileSync(join(folder, name), 'utf8')]);
+    const extended = /^extension \w+UITests\b/m.test(
+      readFileSync(join(folder, name), 'utf8'),
+    );
+    expect(`${name}: ${found.length > 0 || extended}`).toBe(`${name}: true`);
+  }
+});
+
+test('the shards run every target exactly once', () => {
+  const targets = nightlyTargets();
+  const split = shards(targets, 4);
+  expect(split).toHaveLength(4);
+  expect(split.flat().sort()).toEqual([...targets].sort());
+});
+
+test('the workflow starts as many shards as it splits into, two lanes left free', () => {
+  const matrix = workflow.match(/shard: \[([\d, ]+)\]/)?.[1]?.split(', ') ?? [];
+  expect(matrix).toEqual(['1', '2', '3', '4']);
+  expect(workflow).toContain(
+    `ios-nightly-shards.ts "$SHARD" ${matrix.length} `,
+  );
+});
+
+test('prints the arguments one a line, and refuses a shard that is not there', () => {
+  const script = join(ROOT, 'scripts/ios-nightly-shards.ts');
+  const printed = spawnSync('bun', [script, '1', '4'], { encoding: 'utf8' });
+  for (const line of printed.stdout.split('\n').filter(Boolean))
+    expect(line).toMatch(/^-only-testing:{{APP}}U?I?Tests(\/\w+)?$/);
+  expect(spawnSync('bun', [script, '5', '4']).status).toBe(1);
+});
