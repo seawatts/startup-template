@@ -173,7 +173,14 @@
       "dependsOn": ["^build"],
       "persistent": true
     },
+    // Runs nothing. It ties a package's typecheck to the files of the packages
+    // it imports, so a change in one is never answered from the cache, while
+    // all of them still run at once.
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
     "typecheck": {
+      "dependsOn": ["transit"],
       "outputs": ["node_modules/.cache/tsbuildinfo.json"]
     },
     "ui-add": {
