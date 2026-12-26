@@ -4,10 +4,8 @@
  * Orchestrates fetching secrets from various services and syncing them to Infisical.
  */
 
-import { readSupabaseConfig } from './config';
 import { exportInfisicalSecrets, importInfisicalSecrets } from './infisical';
 import { getPostHogProjectSecrets, selectPostHogProject } from './posthog';
-import { getSupabaseProjectSecrets, selectSupabaseProject } from './supabase';
 import {
   ENVIRONMENTS,
   type Environment,
@@ -81,59 +79,6 @@ export async function promptForManualSecrets(
 // ============================================================================
 // Service-Specific Sync Functions
 // ============================================================================
-
-/**
- * Sync Supabase secrets
- */
-export async function syncSupabase(
-  noInteractive?: boolean,
-): Promise<FetchedSecrets> {
-  // Select project
-  const project = await selectSupabaseProject(noInteractive);
-
-  // Prompt for DB password
-  const dbPassword = await p.text({
-    message: 'Enter the database password for this project:',
-    placeholder: 'The password used when the project was created',
-    validate: (v: string | undefined) => {
-      if (!v?.trim()) return 'Database password is required';
-    },
-  });
-
-  if (p.isCancel(dbPassword)) {
-    throw new Error('Cancelled by user');
-  }
-
-  // Get local ports from supabase config
-  let localApiPort = 54321;
-  let localDbPort = 54322;
-  try {
-    const supabaseConfig = await readSupabaseConfig();
-    localApiPort = supabaseConfig.api.port;
-    localDbPort = supabaseConfig.db.port;
-  } catch {
-    // Use defaults
-  }
-
-  // Fetch secrets
-  const secrets = await withSpinner(
-    'Fetching Supabase credentials...',
-    () =>
-      getSupabaseProjectSecrets(
-        project,
-        dbPassword as string,
-        localApiPort,
-        localDbPort,
-      ),
-    `Fetched credentials for ${project.name}`,
-  );
-
-  return {
-    dev: secrets.dev,
-    production: secrets.production,
-    service: 'supabase',
-  };
-}
 
 /**
  * Sync PostHog secrets
@@ -297,9 +242,6 @@ export async function fetchServiceSecrets(
   },
 ): Promise<FetchedSecrets> {
   switch (service) {
-    case 'supabase':
-      return syncSupabase(options.noInteractive);
-
     case 'posthog':
       if (!options.posthogApiKey) {
         throw new Error(
@@ -343,7 +285,7 @@ async function fetchExistingInfisicalSecrets(projectId: string): Promise<{
           secrets.push({
             hasValue: !!secret.value,
             key: secret.key,
-            service: 'supabase', // Will be shown as "existing"
+            service: 'existing',
             value: secret.value,
           });
         }
@@ -401,25 +343,7 @@ export async function syncSecretsToInfisical(
 
     try {
       // Check for existing credentials based on service
-      if (service === 'supabase') {
-        const existingPassword = existingSecretsMap.get('POSTGRES_PASSWORD');
-        if (existingPassword) {
-          p.log.success(
-            'Found POSTGRES_PASSWORD in Infisical, using existing value',
-          );
-          // Fetch Supabase project using existing password
-          const fetched = await syncSupabaseWithCredentials(
-            existingPassword,
-            options.noInteractive,
-          );
-          allFetched.push(fetched);
-        } else {
-          const fetched = await fetchServiceSecrets(service, {
-            noInteractive: options.noInteractive,
-          });
-          allFetched.push(fetched);
-        }
-      } else if (service === 'posthog') {
+      if (service === 'posthog') {
         const existingApiKey =
           options.posthogApiKey ||
           existingSecretsMap.get('POSTHOG_PERSONAL_API_KEY');
@@ -483,10 +407,7 @@ export async function syncSecretsToInfisical(
   const allSecretsMap = new Map<string, SecretInfo>();
 
   for (const secret of existingSecrets) {
-    allSecretsMap.set(secret.key, {
-      ...secret,
-      service: 'supabase' as SyncService,
-    });
+    allSecretsMap.set(secret.key, secret);
   }
 
   for (const secret of serviceSecrets) {
@@ -589,40 +510,6 @@ export async function syncSecretsToInfisical(
   }
 
   return results;
-}
-
-/**
- * Sync Supabase with an existing password (skip prompt)
- */
-async function syncSupabaseWithCredentials(
-  dbPassword: string,
-  noInteractive?: boolean,
-): Promise<FetchedSecrets> {
-  const project = await selectSupabaseProject(noInteractive);
-
-  // Get local ports from supabase config
-  let localApiPort = 54321;
-  let localDbPort = 54322;
-  try {
-    const supabaseConfig = await readSupabaseConfig();
-    localApiPort = supabaseConfig.api.port;
-    localDbPort = supabaseConfig.db.port;
-  } catch {
-    // Use defaults
-  }
-
-  const secrets = await withSpinner(
-    'Fetching Supabase credentials...',
-    () =>
-      getSupabaseProjectSecrets(project, dbPassword, localApiPort, localDbPort),
-    `Fetched credentials for ${project.name}`,
-  );
-
-  return {
-    dev: secrets.dev,
-    production: secrets.production,
-    service: 'supabase',
-  };
 }
 
 // ============================================================================

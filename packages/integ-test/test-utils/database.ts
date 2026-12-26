@@ -10,14 +10,10 @@ import { GenericContainer, Wait } from 'testcontainers';
 export interface TestDatabase {
   db: PostgresJsDatabase;
   connectionString: string;
-  supabaseUrl: string;
-  supabaseAnonKey: string;
-  supabaseServiceRoleKey: string;
   cleanup: () => Promise<void>;
 }
 
 let pgContainer: StartedTestContainer | null = null;
-let supabaseContainer: StartedTestContainer | null = null;
 
 // Cache the database instance to avoid creating multiple containers
 let cachedDatabase: TestDatabase | null = null;
@@ -43,14 +39,6 @@ async function getLocalDatabase(): Promise<TestDatabase> {
   const connectionString =
     process.env.DATABASE_URL ||
     'postgresql://postgres:postgres@127.0.0.1:44322/postgres';
-  const supabaseUrl =
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:44321';
-  const supabaseAnonKey =
-    process.env.SUPABASE_ANON_KEY ||
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
-  const supabaseServiceRoleKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
 
   const sql = postgres(connectionString, { max: 1 });
   const db = drizzle(sql);
@@ -67,9 +55,6 @@ async function getLocalDatabase(): Promise<TestDatabase> {
     },
     connectionString,
     db,
-    supabaseAnonKey,
-    supabaseServiceRoleKey,
-    supabaseUrl,
   };
 }
 
@@ -142,15 +127,8 @@ async function getContainerDatabase(): Promise<TestDatabase> {
         await pgContainer.stop();
         pgContainer = null;
       }
-      if (supabaseContainer) {
-        await supabaseContainer.stop();
-        supabaseContainer = null;
-      }
     },
     connectionString,
     db,
-    supabaseAnonKey: 'test-anon-key',
-    supabaseServiceRoleKey: 'test-service-role-key',
-    supabaseUrl: 'http://localhost:54321',
   };
 }

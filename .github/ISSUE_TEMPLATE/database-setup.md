@@ -31,8 +31,8 @@ The hosted database for `<environment>` follows `docs/agents/database-roles.md`:
 3. [ ] **go** Session: `infisical run --env=<environment> -- bun db:bootstrap --env <environment>`. It writes the four role URLs to Infisical and prints only role names.
 4. [ ] Session: enable the extensions the app needs as the admin role (none in the template as shipped).
 5. [ ] **go** Session: `infisical run --env=<environment> -- bun db:migrate` (runs as the migrator).
-6. [ ] Browser: turn the provider's public Data API off, or leave no schema exposed (Supabase: Project Settings, Data API).
-7. [ ] Browser: download the database's CA certificate and store it in Infisical as `DATABASE_CA_CERT` (Supabase: Database settings, SSL).
+6. [ ] Browser: if the provider puts a public data API in front of the database, turn it off or leave no schema exposed.
+7. [ ] Browser: download the database's CA certificate and store it in Infisical as `DATABASE_CA_CERT`.
 8. [ ] **go** Browser or hosting connector: copy `POSTGRES_URL`, `POSTGRES_AUTH_URL`, `POSTGRES_WORKER_URL` and `DATABASE_CA_CERT` from Infisical to the hosting platform's variables and redeploy. `POSTGRES_MIGRATOR_URL` and `DATABASE_ADMIN_URL` stay out of the hosting platform.
 
 ## Verification

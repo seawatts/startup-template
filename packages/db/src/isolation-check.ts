@@ -14,7 +14,8 @@ type Sql = ReturnType<typeof postgres>;
 // A table no runtime role was granted (other than the ledger) is a table a
 // migration forgot, and fails too.
 const ledger = '__drizzle_migrations';
-// Supabase's API roles, and PUBLIC, which every role is a member of.
+// The roles some hosts give their public data API, and PUBLIC, which every
+// role is a member of.
 const outsiders = ['anon', 'authenticated', 'service_role'];
 
 export async function isolationProblems(sql: Sql): Promise<string[]> {

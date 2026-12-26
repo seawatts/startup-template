@@ -54,7 +54,7 @@ export const siteConfig = {
     {
       id: 3,
       image: '/Device-8.png',
-      text: 'Modern stack: Next.js 15, React 19, oRPC, Drizzle, Supabase.',
+      text: 'Modern stack: Next.js 15, React 19, oRPC, Drizzle, Postgres.',
     },
     {
       id: 4,
@@ -195,7 +195,7 @@ export const siteConfig = {
     faQitems: [
       {
         answer:
-          'This is a production-ready monorepo template optimized for AI code generation workflows. It includes 6 applications (web app, mobile, CLI, Chrome extension, VS Code extension, iOS) and 12 shared packages (database, API, UI, AI, analytics, payments, etc.) built with modern technologies like Next.js 15, React 19, oRPC, Drizzle, and Supabase.',
+          'This is a production-ready monorepo template optimized for AI code generation workflows. It includes 6 applications (web app, mobile, CLI, Chrome extension, VS Code extension, iOS) and 12 shared packages (database, API, UI, AI, analytics, payments, etc.) built with modern technologies like Next.js 15, React 19, oRPC, Drizzle, and Postgres.',
         id: 1,
         question: 'What is this startup template?',
       },
@@ -213,7 +213,7 @@ export const siteConfig = {
       },
       {
         answer:
-          'The template includes authentication (via Supabase), payments (Stripe integration), analytics (PostHog), email (Resend), database (Drizzle ORM with Supabase), and more. Everything is set up and ready to use, so you can focus on building your product features instead of infrastructure.',
+          'The template includes authentication (Better Auth), payments (Stripe integration), analytics (PostHog), email (Resend), database (Drizzle ORM on Postgres), and more. Everything is set up and ready to use, so you can focus on building your product features instead of infrastructure.',
         id: 4,
         question: 'What features are included?',
       },

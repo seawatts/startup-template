@@ -18,7 +18,7 @@ The app never connects as the provider's admin role or with a service key. It co
   - a tenant table (has `organizationId`): granted to web and worker, row-level security enabled and forced, one policy `"organizationId" = nullif(current_setting('app.tenant_id', true), '')` for reading and writing;
   - an auth table: granted to the auth role only, no row-level security (a person's memberships are read before an organization is chosen), so every query names its person or organization;
   - the migration ledger: no runtime role.
-- `PUBLIC`, `anon`, `authenticated` and `service_role` get nothing. The app does not use Supabase's Data API; keep it off or with no schema exposed.
+- `PUBLIC`, `anon`, `authenticated` and `service_role` get nothing. The last three are the names some hosts give their public data API; the app uses none, so keep such an API off or with no schema exposed.
 
 ## In code
 

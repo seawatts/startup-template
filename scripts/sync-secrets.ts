@@ -2,7 +2,7 @@
 /**
  * Sync Secrets Script
  *
- * Syncs environment variables from various services (Supabase, PostHog, Vercel)
+ * Syncs environment variables from various services (PostHog, Vercel)
  * to a selected Infisical project. Allows selecting specific source projects
  * from each service.
  *
@@ -34,7 +34,7 @@ import { p, setVerbose, withSpinner } from './clone-project/utils';
 const HELP_TEXT = `
 Sync Secrets Script
 
-Syncs environment variables from Supabase, PostHog, and Vercel to Infisical.
+Syncs environment variables from PostHog and Vercel to Infisical.
 For each service, you can select which project to sync FROM.
 
 Usage:
@@ -42,7 +42,7 @@ Usage:
 
 Options:
   --services <list>           Comma-separated list of services to sync
-                              Available: supabase,posthog,vercel
+                              Available: posthog,vercel
   --posthog-api-key <key>     PostHog personal API key (required for PostHog)
   --posthog-region <us|eu>    PostHog region (default: us)
   --infisical-org-id <id>     Use specific Infisical org (not needed with machine identity)
@@ -59,14 +59,14 @@ Examples:
   # Interactive mode - prompts for everything
   bun scripts/sync-secrets.ts
 
-  # Sync only Supabase
-  bun scripts/sync-secrets.ts --services supabase
+  # Sync only Vercel
+  bun scripts/sync-secrets.ts --services vercel
 
   # Sync PostHog with API key
   bun scripts/sync-secrets.ts --services posthog --posthog-api-key phx_xxx
 
   # With machine identity token
-  INFISICAL_TOKEN=xxx bun scripts/sync-secrets.ts --infisical-project-id <project-id> --services supabase
+  INFISICAL_TOKEN=xxx bun scripts/sync-secrets.ts --infisical-project-id <project-id> --services vercel
 `;
 
 interface CliOptions {

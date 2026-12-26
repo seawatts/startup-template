@@ -54,7 +54,6 @@ export const authRouter = {
     .input(
       z.object({
         code: z.string(),
-        sessionTemplate: z.enum(['cli', 'supabase']).default('cli'),
       }),
     )
     .handler(async ({ input }) => {
@@ -146,7 +145,6 @@ export const authRouter = {
             orgId: authCode.organizationId,
             originalError: error,
             sessionId: authCode.sessionId,
-            sessionTemplate: input.sessionTemplate,
             userId: authCode.userId,
           };
 
@@ -371,7 +369,6 @@ export const authRouter = {
     .input(
       z.object({
         sessionId: z.string(),
-        sessionTemplate: z.enum(['cli', 'supabase']).default('cli'),
       }),
     )
     .route({ method: 'GET' })
@@ -448,7 +445,6 @@ export const authRouter = {
             operation: 'session_verification',
             originalError: error,
             sessionId: input.sessionId,
-            sessionTemplate: input.sessionTemplate,
             userId: ctx.auth.userId,
           };
 

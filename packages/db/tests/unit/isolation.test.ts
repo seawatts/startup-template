@@ -26,7 +26,7 @@ describe.skipIf(!adminUrl)('a fresh database', () => {
 
   beforeAll(async () => {
     await server.unsafe(`create database "${name}"`);
-    // Supabase's API roles, so the check has something to refuse.
+    // The roles some hosts give their public data API, so the check has something to refuse.
     for (const role of ['anon', 'authenticated'])
       await server.unsafe(
         `do $$ begin create role ${role} nologin; exception when duplicate_object then null; end $$`,
@@ -63,7 +63,7 @@ describe.skipIf(!adminUrl)('a fresh database', () => {
         >`select id from ${tx('startup_template.shortUrls')}`;
       });
     for (const role of [roleName('web'), roleName('worker')]) {
-      expect(await as(role, null)).toEqual([]);
+      expect(await as(role, null)).toHaveLength(0);
       expect((await as(role, 'org_a')).map((row) => row.id)).toEqual(['org_a']);
     }
     // The migrator owns the table and is still held to nothing: it is the

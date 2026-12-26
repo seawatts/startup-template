@@ -25,8 +25,6 @@ export const env = createEnv({
       .optional()
       .default('https://app.posthog.com'),
     NEXT_PUBLIC_POSTHOG_KEY: z.string().optional().default(''),
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional().default(''),
-    NEXT_PUBLIC_SUPABASE_URL: z.string().optional().default(''),
   },
   clientPrefix: 'NEXT_PUBLIC_',
   onValidationError: (issues) => {
@@ -63,8 +61,6 @@ export const env = createEnv({
     NEXT_PUBLIC_CLI_VERSION: process.env.NEXT_PUBLIC_CLI_VERSION,
     NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
     NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
   },
   server: {
     NODE_ENV: z

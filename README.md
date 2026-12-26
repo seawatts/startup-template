@@ -13,7 +13,7 @@
 ### 🚀 Production Ready
 - **4 Applications**: Web app, CLI, Chrome extension, iOS
 - **12 Shared Packages**: Database, API, UI, AI, analytics, payments, and more
-- **Modern Stack**: Next.js 15, React 19, oRPC, Drizzle ORM, Supabase
+- **Modern Stack**: Next.js 15, React 19, oRPC, Drizzle ORM, Postgres
 - **Developer Experience**: Bun, Turborepo, Biome, comprehensive tooling
 
 ## Quick Start
@@ -29,8 +29,11 @@ bun install
 Secrets live in Infisical (`.infisical.json`), never in `.env` files.
 
 ```bash
-# A local PostgreSQL with the app's database roles, every migration applied
-# and the connection URLs in .env.database.local
+# A PostgreSQL on this machine (any 16 or 17 will do), then the app's
+# database roles, every migration and the connection URLs in
+# .env.database.local
+docker run -d --name template-postgres -p 127.0.0.1:14322:5432 \
+  -e POSTGRES_PASSWORD=postgres postgres:17
 bun db:local
 . ./.env.database.local
 ```
@@ -40,10 +43,10 @@ For a hosted database, open a "Database setup" issue from the template in
 `docs/agents/database-setup.md`: the admin connection string goes into
 Infisical, `bun db:bootstrap` makes the roles, `bun db:migrate` applies the
 grants and row-level security, and `bun db:verify` proves the isolation.
-A Claude session with the admin URL in Infisical (or the Supabase connector)
-can run the bootstrap, extensions, migrations and verification by itself.
-Copying the admin connection string, turning off Supabase's public Data API
-and downloading the database CA need the owner's browser.
+A Claude session with the admin URL in Infisical can run
+the bootstrap, extensions, migrations and verification by itself. Copying the
+admin connection string and downloading the database CA need the owner's
+browser.
 
 ### 3. Start Development
 ```bash
@@ -64,7 +67,7 @@ bun dev:next          # Web app only
 
 ### Packages
 - **API** (`packages/api`): oRPC router with end-to-end type safety
-- **Database** (`packages/db`): Drizzle ORM with Supabase
+- **Database** (`packages/db`): Drizzle ORM on Postgres
 - **UI** (`packages/ui`): shadcn/ui components shared across apps
 - **AI** (`packages/ai`): AI SDK models through OpenRouter, traced to PostHog (`docs/agents/ai.md`)
 - **Analytics** (`packages/analytics`): PostHog integration

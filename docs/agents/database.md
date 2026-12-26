@@ -1,6 +1,6 @@
 # Database
 
-Drizzle on Postgres through postgres.js, in `packages/db`. Hosted, the app connects through a transaction pooler (Supabase's port 6543).
+Drizzle on Postgres through postgres.js, in `packages/db`. The client also works through a transaction pooler, so its settings below are the ones a pooler needs.
 
 ## Schema and imports
 
