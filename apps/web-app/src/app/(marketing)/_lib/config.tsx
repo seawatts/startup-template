@@ -90,7 +90,7 @@ export const siteConfig = {
       {
         content: <FourthBentoAnimation once={false} />,
         description:
-          'Production-ready with authentication, payments, analytics, email, and more. Deploy to Vercel, EAS, and npm with built-in tooling.',
+          'Production-ready with authentication, payments, analytics, email, and more. Push to deploy the web app to your own server, the iPhone app to TestFlight and the CLI to npm.',
         id: 4,
         title: 'Production Ready',
       },
@@ -231,7 +231,7 @@ export const siteConfig = {
       },
       {
         answer:
-          'Yes! The template is designed to scale. The monorepo structure makes it easy to add new features and packages. You can deploy the web app to Vercel, mobile apps via EAS, and publish CLI tools to npm. All the deployment tooling is included.',
+          'Yes! The template is designed to scale. The monorepo structure makes it easy to add new features and packages. You can deploy the web app to your own server, send the iPhone app to TestFlight and publish the CLI to npm. All the deployment tooling is included.',
         id: 7,
         question: 'Can I use this for production?',
       },

@@ -18,7 +18,7 @@ export function connectDatabase(url: string) {
     // Waiting longer only stacks requests behind a pooler that is out of
     // client slots; fail fast and let the caller try again.
     connect_timeout: 5,
-    idle_timeout: idleTimeout(),
+    idle_timeout: idleTimeout,
     max: poolMax(),
     // Behind a transaction pooler queries pipelined
     // outside a transaction hang or get another query's rows, so the shared

@@ -1,6 +1,6 @@
 # Hosting on seacloud
 
-The web app runs whole on seacloud: pages, API, workflows and crons in one container with Postgres beside it. It is built from the commit with no Dockerfile, no settings and no database, and started with only what seacloud gives every app. Vercel stays the other host; nothing here changes it.
+The web app runs whole on seacloud: pages, API, workflows and crons in one container with Postgres beside it. It is built from the commit with no Dockerfile, no settings and no database, and started with only what seacloud gives every app.
 
 ## A build has no settings
 
@@ -25,10 +25,11 @@ Payments and email turn on when the owner saves their keys and the app restarts;
 
 `/api/health` (`packages/api/src/http/health.ts`) asks each database role one query and names the part that failed, so a deploy that can't work stops there and the old version stays.
 
-## Differences from Vercel
+## Good to know
 
-- Events and errors go to seacloud, from servers and pages ([observability.md](observability.md#where-it-goes)). On Vercel there is nowhere to send them: errors are in the runtime log, the rest is dropped.
-- `inProduction()` and `release()` in `@seawatts/utils/hosting` know both hosts. Don't read `VERCEL_ENV` or `SEACLOUD_COMMIT` elsewhere.
+- Events and errors go to seacloud, from servers and pages ([observability.md](observability.md#where-it-goes)). Elsewhere errors are in the server's log and the rest is dropped.
+- `inProduction()` and `release()` in `@seawatts/utils/hosting` read `SEACLOUD_COMMIT`. Don't read it elsewhere.
+- Crons are the `crons` in `apps/web-app/vercel.json`, the file format seacloud reads. Its `git.deploymentEnabled: false` only keeps an old Vercel project connected to the repository from building.
 - A request's own URL names the inside address (`http://0.0.0.0:3000`). For the public one use `publicOrigins()`.
 - Workflows run in Postgres (`packages/api/src/workflows/postgres-world.ts`): at start the server makes the tables and begins taking work. It opens 5 connections and does 5 jobs at a time, because two versions overlap during a deploy and the login has 20; `WORKFLOW_POSTGRES_MAX_POOL_SIZE` and `WORKFLOW_POSTGRES_WORKER_CONCURRENCY` change that.
 - The backend is loaded by name, so file tracing can't see it: `next.config.ts` names its files with `tracedPackage`.

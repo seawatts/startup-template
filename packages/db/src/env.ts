@@ -1,11 +1,8 @@
 import { building } from '@seawatts/utils/hosting';
 import { createEnv } from '@t3-oss/env-nextjs';
-import { vercel } from '@t3-oss/env-nextjs/presets-zod';
 import { z } from 'zod';
 
 export const env = createEnv({
-  extends: [vercel()],
-
   runtimeEnv: {
     POSTGRES_AUTH_URL: process.env.POSTGRES_AUTH_URL,
     POSTGRES_MIGRATOR_URL: process.env.POSTGRES_MIGRATOR_URL,

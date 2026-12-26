@@ -1,4 +1,3 @@
-import { waitUntil } from '@vercel/functions';
 import { productEventWeight } from './event-budget';
 import { canSendLogRecords, sampleRate, sendLogRecord } from './log-records';
 import {
@@ -9,9 +8,8 @@ import {
 } from './product-events';
 
 // Server-side product events. Capture after the action has committed.
-// Sending is best effort: it never throws, never delays the response (the
-// send is kept alive past it with `waitUntil`) and does nothing where no
-// receiver is configured (log-records.ts).
+// Sending is best effort: it never throws, never delays the response
+// and does nothing where no receiver is configured (log-records.ts).
 
 export type ProductEvent<Name extends ProductEventName = ProductEventName> = {
   event: Name;
@@ -87,7 +85,7 @@ export function captureProductEvent<Name extends ProductEventName>(
     ...(input.userId ? { userId: input.userId } : {}),
     ...(input.dedupeKey ? { uuid: dedupeUuid(input.dedupeKey) } : {}),
   };
-  const done = Promise.resolve()
+  return Promise.resolve()
     .then(() => send(sent))
     .catch((error) => {
       console.error(
@@ -98,8 +96,6 @@ export function captureProductEvent<Name extends ProductEventName>(
         }),
       );
     });
-  waitUntil(done);
-  return done;
 }
 
 // A stable UUID-shaped id from a key, so a retry sends the same one.

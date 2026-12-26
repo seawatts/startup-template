@@ -43,7 +43,6 @@ ignore:
   # Dotfiles/dotdirs
   - .git
   - .turbo
-  - .vercel
   - .codanna
   - .basehub
   - .wrangler

@@ -44,9 +44,6 @@ yarn-error.log*
 .env*.local
 .env.sentry-build-plugin
 
-# vercel
-.vercel
-
 # typescript
 *.tsbuildinfo
 dist/

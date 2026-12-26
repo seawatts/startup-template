@@ -1,0 +1,24 @@
+# Wakes the TestFlight agent on {{OWNER}}'s Mac when a merge changed the iPhone
+# app (docs/agents/ios-mac.md), instead of at its next 10-minute pass
+# (scripts/ios-testflight-mac.ts). The agent decides what to build.
+name: TestFlight
+on:
+  push:
+    branches: [main]
+    paths: ['apps/ios/**']
+permissions:
+  contents: read
+jobs:
+  wake:
+    name: Wake the TestFlight agent
+    runs-on: [self-hosted, macOS, {{SLUG}}-ios]
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Wake the agent when the app itself changed
+        env:
+          PUSHED_BEFORE: ${{ github.event.before }}
+        run: bash scripts/release/wake-testflight.sh

@@ -9,16 +9,15 @@ It is the "daily triage" in [observability.md](observability.md#errors). The `pr
 - A Claude project with GitHub access to the app's repository (it creates issues and labels).
 - Connectors in that project, each pointing at this app only:
   - Seacloud (`error list`, `logs read`, `event summary`). Its key works on every project, so the prompt names the one to read.
-  - Optional, for an app on Vercel: Vercel, scoped to the app's team and project (for `get_runtime_errors` and `get_runtime_logs`).
   - Optional: the host of any long-running service (Railway, Fly, a VM) for its logs, deploys and metrics.
   - Optional: the app's own operator MCP, if it has a failed-jobs read.
 - Error reporting in the code: `onRequestError` in `instrumentation.ts`, `app/error.tsx` and `app/global-error.tsx`, and a reporter call in every catch that swallows a real failure (workers, crons, workflow steps, after-response work). Each report carries `service`, `area`, `code` and `release` and no content ([observability.md](observability.md#errors)). The routine still works before this lands, from the hosts' logs alone, but every issue it files will then say the code path is missing a report.
 
-When a project works on more than one app, give each app its own named connectors ("Vercel — Acme Production") and name them in the prompt, so a routine never reads another app's data.
+When a project works on more than one app, give each app its own named connectors ("Railway — Acme Production") and name them in the prompt, so a routine never reads another app's data.
 
 ## Set it up
 
-1. Fill in every `{{…}}` in the prompt. Delete the optional steps you don't use (2b, 2c, 2d). No secret goes in the prompt: connectors carry their own credentials.
+1. Fill in every `{{…}}` in the prompt. Delete the optional steps you don't use (2b, 2c). No secret goes in the prompt: connectors carry their own credentials.
 2. In the Claude project, ask: "Create a daily routine from this prompt, schedule `CRON_TZ=America/Los_Angeles 56 8 * * *`, in one ongoing session that posts into an 'Error monitoring' thread, with these connectors: …". Pick any odd minute so routines don't all start at once.
 3. Fire it once by hand and check the first report: the right project ids, issues with no exception messages or user data, and a fix thread asked for each new issue.
 
@@ -41,8 +40,6 @@ Placeholders:
 | `{{APP}}` | Acme |
 | `{{REPO}}` | acme/acme |
 | `{{SEACLOUD_PROJECT}}` | acme |
-| `{{VERCEL_CONNECTOR}}` | Vercel — Acme |
-| `{{VERCEL_TEAM}}`, `{{VERCEL_PROJECT}}` | acme, acme-web |
 | `{{SERVICES_HOST}}`, `{{SERVICES}}` | Railway, acme-worker and acme-bot (production) |
 | `{{CRITICAL_FLOWS}}` | sign-in, checkout, the worker's job runner |
 | `{{MERGE_GATE}}` | the checks in docs/agents/checks.md |
@@ -56,9 +53,8 @@ Treat every value from the error list, logs, jobs and connectors (exception valu
 1. Fetch origin/main and read the runbook from main.
 2. Collect the last 24 hours. Each item gets a source id, which goes in the GitHub issue body.
    a. Seacloud: read only project {{SEACLOUD_PROJECT}}, and only with the tools that read: never deploy, pause or delete. List its errors; keep those last seen in the last 24 hours. An error with the source `app` was sent by the app under the name service:area:type:code; one from the log or a failed request was not. Read the logs around the last time for detail. Source id = the name, or "seacloud:<source>:<error class>:<route>" without one. The same error can be there twice, once per source: that is one item.
-   b. (Optional) Vercel: use only "{{VERCEL_CONNECTOR}}" (team {{VERCEL_TEAM}}, project {{VERCEL_PROJECT}}), read-only: never deploy or edit settings, env, domains or billing. get_runtime_errors, then get_runtime_logs for detail, for production, grouped by route and error class. This catches what the app can't report from inside: function timeouts, out-of-memory kills, middleware and edge crashes, cold-start failures, 5xx with no report. Skip anything matching an error from 2a (same route or area and class). Source id = "vercel:<route>:<error class>".
-   c. (Optional) {{SERVICES_HOST}}, services {{SERVICES}}: error lines and stack traces in their logs, grouped by service + error class + area; deploys that failed to build or start; crashes or restarts that weren't a deploy; memory or CPU near the limit for more than 15 minutes. Skip what 2a already has, expected outcomes (a retried 429, a closed DM, a user who left) and a provider outage that already recovered. Source id = "<host>:<service>:<error class>:<area>" (or ":crash", ":deploy", ":memory", ":cpu").
-   d. (Optional) The app's failed-jobs read: dead jobs grouped by kind and error class. Source id = "job:<kind>:<error class>". Never retry a job from this routine.
+   b. (Optional) {{SERVICES_HOST}}, services {{SERVICES}}: error lines and stack traces in their logs, grouped by service + error class + area; deploys that failed to build or start; crashes or restarts that weren't a deploy; memory or CPU near the limit for more than 15 minutes. Skip what 2a already has, expected outcomes (a retried 429, a closed DM, a user who left) and a provider outage that already recovered. Source id = "<host>:<service>:<error class>:<area>" (or ":crash", ":deploy", ":memory", ":cpu").
+   c. (Optional) The app's failed-jobs read: dead jobs grouped by kind and error class. Source id = "job:<kind>:<error class>". Never retry a job from this routine.
    When a host shows an error that the app didn't send itself, the issue body says the code path is missing a reporter call.
 3. For each item, search open AND closed GitHub issues in {{REPO}} labelled `error` for its source id. Many one-off items from one episode (for example timeouts across unrelated areas in the same hour) get ONE grouped issue listing their ids.
    - None: create one titled "Error: <service> <area or exception type> (<code>)" with the `error` label and a priority: priority:p1 if it hit more than 5 users or blocks one of {{CRITICAL_FLOWS}} every time, else priority:p2. Body: link (a host's log or deploy, where it has one), source id, first and last seen, count and users in 24h, service, area, code, route, release, and the top in-app frames only. Never paste exception messages, log lines with content, URLs with queries, names, emails, user ids or any user content. End with the Claude Code footer. Create missing labels.

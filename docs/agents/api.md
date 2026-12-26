@@ -57,13 +57,3 @@ The Links area is the worked example; copy its files and rename. Each step has a
 
 - A setting that changes the cookie, the session row or a session/user field goes in `session-options.ts`. A plugin that adds such a field is added to both instances; a plugin that only adds sign-in routes goes in `server.ts` alone.
 - `packages/auth/tests/session-reader.test.ts` (needs `TEST_POSTGRES_URL`) fails when the two return different sessions for the same cookie. Run it after any auth change.
-
-## Warm-up ping
-
-`GET /api/rpc/__warm` with `Authorization: Bearer $CRON_SECRET` loads every area and runs a pool's worth of `select 1` per role, so the instance that answers next has its code loaded and its database connections open. A hosted server opens the same connections when it starts ([speed.md](speed.md#connections-at-startup)). `/api/cron/warm` sends that ping; it is a separate route because the ping has to reach the function serving `/api/rpc`. To turn it on, set `CRON_SECRET` (seacloud sets it) and add the cron to `apps/web-app/vercel.json`:
-
-```json
-{ "crons": [{ "path": "/api/cron/warm", "schedule": "* * * * *" }] }
-```
-
-Every-minute schedules need a paid Vercel plan, so the template ships without the cron entry. Measure a cold first read before and after turning it on (`speed.md`).

@@ -5,7 +5,7 @@ import { building } from '@seawatts/utils/hosting';
 
 // Workflow runs and their queue in our own Postgres (docs/agents/server.md).
 // A host that gives the app a database for them says so with
-// WORKFLOW_POSTGRES_URL; seacloud does. Vercel has a queue of its own.
+// WORKFLOW_POSTGRES_URL; seacloud does.
 
 const world = '@workflow/world-postgres';
 

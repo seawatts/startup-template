@@ -11,10 +11,9 @@ export function databaseTls(url: string, env: Environment = process.env) {
   } as const;
 }
 
-// Connections per server. A serverless host runs many requests on one
-// server at once, and a transaction pooler shares a fixed set of real
-// Postgres connections among every client, so this bounds our share of the
-// pooler's client limit, not the database's. DATABASE_POOL_MAX overrides it.
+// Connections per server and role. Behind a transaction pooler this bounds our
+// share of the pooler's client limit; next to the database it bounds real
+// Postgres connections. DATABASE_POOL_MAX overrides it.
 export const defaultPoolMax = 10;
 export function poolMax(value = process.env.DATABASE_POOL_MAX) {
   const parsed = Number(value);
@@ -23,12 +22,9 @@ export function poolMax(value = process.env.DATABASE_POOL_MAX) {
     : defaultPoolMax;
 }
 
-// Opening a pooler connection (TLS, then the role's password check) costs a
-// few hundred milliseconds. Pooler client connections hold no Postgres
-// backend, so on a serverless host keeping them a few minutes costs nothing
-// and saves that reconnect on most clicks. Scripts and tests keep the short
-// limit, so a one-off command that never closes its pool still exits
-// promptly.
-export function idleTimeout(env: Environment = process.env) {
-  return env.VERCEL === '1' ? 240 : 20;
-}
+/**
+ * Seconds a free connection stays open. The database is beside the app, where
+ * opening one takes milliseconds and an idle one is a Postgres backend, so it
+ * is short. It also lets a one-off command that never closes its pool exit.
+ */
+export const idleTimeout = 20;

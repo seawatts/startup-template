@@ -170,15 +170,4 @@ if (import.meta.main) {
   );
   show('Flaky', flaky);
   show('Broken last night, not flaky', failing);
-
-  const releases = runsSince('production.yml', since).filter(
-    (run) => run.run_attempt > 1 || run.conclusion === 'failure',
-  );
-  console.log(
-    `\nReleases that failed or needed another try: ${releases.length || 'none'}`,
-  );
-  for (const run of releases)
-    console.log(
-      `  ${run.created_at.slice(0, 10)} ${run.conclusion}, attempt ${run.run_attempt} ${run.html_url}`,
-    );
 }

@@ -24,7 +24,6 @@ export function SecondBentoAnimation() {
           </OrbitingCircles>
 
           <OrbitingCircles iconSize={60} index={1} speed={0.5}>
-            <Icons.workos />
             <Icons.runwayml />
             <Icons.gemini />
           </OrbitingCircles>
@@ -36,7 +35,7 @@ export function SecondBentoAnimation() {
             reverse
             speed={0.5}
           >
-            <Icons.vercel />
+            <Icons.workos />
             <Icons.replit />
           </OrbitingCircles>
         </div>

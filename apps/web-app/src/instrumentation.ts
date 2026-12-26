@@ -6,7 +6,7 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
   const { wireWorkflows } = await import('@seawatts/api/workflows/wire');
   await wireWorkflows();
-  // A server of our own runs the queue itself; on Vercel this does nothing.
+  // A server of our own runs the queue itself; without WORKFLOW_POSTGRES_URL this does nothing.
   const { startPostgresWorld } = await import(
     '@seawatts/api/workflows/postgres-world'
   );

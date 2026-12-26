@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import {
   databaseTls,
   defaultPoolMax,
-  idleTimeout,
   poolMax,
 } from '../../src/connection-config';
 
@@ -26,10 +25,5 @@ describe('connection config', () => {
     expect(poolMax('0')).toBe(defaultPoolMax);
     expect(poolMax('500')).toBe(defaultPoolMax);
     expect(poolMax('many')).toBe(defaultPoolMax);
-  });
-
-  it('keeps connections longer on a serverless host', () => {
-    expect(idleTimeout({ VERCEL: '1' })).toBe(240);
-    expect(idleTimeout({})).toBe(20);
   });
 });
