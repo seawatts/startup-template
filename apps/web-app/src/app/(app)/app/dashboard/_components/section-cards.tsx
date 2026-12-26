@@ -92,7 +92,7 @@ delivery:
         <CardFooter className="flex-col items-start gap-1.5 text-sm">
           <div className="flex flex-col gap-1 w-full">
             <div className="flex items-center gap-2">
-              <span className="font-mono bg-muted p-3 rounded text-xs select-all w-full">
+              <span className="font-mono bg-muted p-3 rounded text-xs select-all w-full min-w-0 overflow-x-auto">
                 <pre>{`webhookUrl: ${webhookUrl}
 destination:
   - name: localhost

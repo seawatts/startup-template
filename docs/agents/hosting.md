@@ -6,6 +6,7 @@ The web app runs whole on seacloud: pages, API, workflows and crons in one conta
 
 - `next build` loads every route to look at it. The env modules (`packages/db/src/env.ts`, `packages/auth/src/env.ts`) hand out stand-ins while `building()` (`@seawatts/utils/hosting`), and only then: a server without a needed setting still refuses to work.
 - A new required setting needs such a stand-in, or is read where it is used. Prove it: `env -i HOME=$HOME PATH=$PATH bun run build --filter @seawatts/web-app`.
+- Turborepo does not cache the web app's build (`turbo.json`): a cached one leaves nothing to start. Next.js keeps its own cache.
 - `NEXT_PUBLIC_*` values are written into the browser's code at build time, so a host that builds without settings can't give them. The browser knows its own address (`useAppUrl`); the server reads its settings when it starts.
 - Marketing pages are made at build time. Their address for link previews is a constant to change once per app: `apps/web-app/src/app/(marketing)/_lib/site-url.ts`.
 
