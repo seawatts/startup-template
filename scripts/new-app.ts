@@ -43,10 +43,22 @@ const templateOnly = [
   'scripts/test/new-app.test.ts',
 ];
 /** Lists that name those files, one line each. */
-const lists = ['docs/agents/README.md', 'package.json'];
+const lists = ['CLAUDE.md', 'docs/agents/README.md', 'package.json'];
+
+const readme = (title: string) => `# ${title}
+
+How to work here: [CLAUDE.md](CLAUDE.md), with the detail in [docs/agents/](docs/agents/README.md).
+
+\`\`\`sh
+bun install
+bun db:local && . ./.env.database.local
+bun dev:next
+\`\`\`
+`;
 
 /** A file of the template as the new app has it. */
 export function renamed(file: string, text: string, app: NewApp): string {
+  if (file === 'README.md') return readme(app.title);
   const kept = lists.includes(file)
     ? text
         .split('\n')
@@ -58,7 +70,7 @@ export function renamed(file: string, text: string, app: NewApp): string {
     .replaceAll('https://seawatts.sh', `https://${app.host}`)
     .replaceAll('startup_template', app.name.replaceAll('-', '_'))
     .replace(/(?<!seawatts-sh\/)startup-template/g, app.name)
-    .replace(/(?:AI-Powered )?Startup Template/g, () => app.title);
+    .replace(/(?:AI-Powered )?Startup [Tt]emplate/g, () => app.title);
 }
 
 export async function copy(from: string, to: string, app: NewApp) {

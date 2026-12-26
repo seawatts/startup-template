@@ -48,6 +48,9 @@ test("the copy has the app's own names, and none of the template's", async () =>
   expect(await Bun.file(join(folder, 'scripts/new-app.ts')).exists()).toBe(
     false,
   );
+  for (const file of ['CLAUDE.md', 'README.md', 'docs/agents/README.md'])
+    expect(await read(file)).not.toContain('new-app');
+  expect(await read('README.md')).toStartWith('# Tide table\n');
   expect(
     (await stat(join(folder, '.claude/hooks/session-start.sh'))).mode & 0o100,
   ).toBe(0o100);
