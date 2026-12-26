@@ -1,4 +1,5 @@
 import { ORPCError } from '@orpc/server';
+import { signInMethods } from '@seawatts/auth/sign-in-source';
 import { authDb } from '@seawatts/db/auth-client';
 import { Accounts } from '@seawatts/db/schema/accounts';
 import { AuthCodes } from '@seawatts/db/schema/api-keys';
@@ -199,6 +200,11 @@ export const authRouter = {
         });
       }
     }),
+
+  // Which buttons the sign-in screens show: decided by where the app runs.
+  signInMethods: publicProcedure
+    .route({ method: 'GET' })
+    .handler(() => signInMethods),
 
   /**
    * Sync user data from production OAuth to local database.

@@ -11,6 +11,7 @@ import { createId } from '@seawatts/id';
 import type { BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { env } from './env';
+import { signInSource } from './sign-in-source';
 
 // Everything that decides how a session is stored, signed and read. The
 // full instance (server.ts) and the session-only reader (session-reader.ts)
@@ -37,8 +38,21 @@ const idPrefixes: Record<string, string> = {
   verification: 'ver',
 };
 
+// On seacloud every app is a neighbour on one domain, and a neighbour can set
+// a cookie for the whole domain. Browsers refuse that for a `__Host-` name.
+export const cookiePrefix = signInSource.shared ? '__Host-app' : 'better-auth';
+
 export const sessionOptions = {
   advanced: {
+    cookiePrefix,
+    ...(signInSource.shared && {
+      defaultCookieAttributes: { path: '/', secure: true },
+      // Visitors arrive through Cloudflare's tunnel, which names their address
+      // here. Without it all of them share one limit on sign-ins.
+      ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
+      // This would put `__Secure-` in front of the prefix.
+      useSecureCookies: false,
+    }),
     database: {
       generateId: ({ model }) =>
         createId({ prefix: idPrefixes[model] ?? model.slice(0, 3) }),

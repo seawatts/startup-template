@@ -275,6 +275,7 @@
       "devDependencies": {
         "@seawatts/tsconfig": "workspace:*",
         "@types/react": "catalog:",
+        "jose": "6.3.1",
         "typescript": "catalog:",
       },
     },
