@@ -17,6 +17,7 @@ export async function generateMetadata({
 }): Promise<Metadata | undefined> {
   const { slug } = await params;
   const post = await getPost(slug);
+  if (!post) notFound();
   const {
     title,
     publishedAt: publishedTime,
@@ -57,9 +58,7 @@ export default async function Blog({
 }) {
   const { slug } = await params;
   const post = await getPost(slug);
-  if (!post) {
-    notFound();
-  }
+  if (!post) notFound();
 
   return (
     <section id="blog">
