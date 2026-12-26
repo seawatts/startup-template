@@ -8,7 +8,7 @@ Fill in the brackets, drop what doesn't apply, and give it to the owner to save 
 - [Owner] types a go in this project, each time, before: a migration that changes or deletes production data, roles or row-level security; hosting settings, variables, domains or DNS; anything that reaches a real user; billing or other paid changes; live database or provider changes; deleting an account or key; posting anywhere public.
 - The repository is [public / private]. Never put an unfixed security finding, customer data, user counts, database addresses or internal ids in issues, pull requests, commits or comments.
 - Never read customer content into chat, issues, memory or logs. Use the demo data for tests and screenshots.
-- Secrets live only in [Infisical]. Never print a value. Wrap the one command that needs keys in `scripts/agent-secrets.sh run --`.
+- The app's keys live only in Seacloud (`sc secret set`). Never print a value, and never ask for a key to build or test: made-up values do (docs/agents/secrets.md).
 - Bun everywhere. Never paid runners.
 - iPhone builds and tests go only through the queue (`bun ios:*`). Never boot another simulator.
 - Every scheduled run ends with one short message in its thread: what it found or changed, then each thing [owner] has to decide or do, with a link and a recommendation, or "Nothing needs you." The coordinator posts it in the project chat after every run.

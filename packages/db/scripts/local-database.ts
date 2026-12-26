@@ -5,7 +5,7 @@ import { isolationProblems } from '../src/isolation-check';
 import { migrateDatabase } from '../src/migrate';
 import { ensureRoles, type Job, roleUrl, urlVariable } from '../src/roles';
 
-// Prepares a local or CI PostgreSQL the way a hosted one is prepared, so
+// Prepares a local or CI PostgreSQL the way seacloud prepares one, so
 // the app and its tests connect as the real roles:
 //
 //   bun db:local                         PostgreSQL on port 14322 (README.md)
@@ -16,7 +16,7 @@ import { ensureRoles, type Job, roleUrl, urlVariable } from '../src/roles';
 // migration as the migrator, checks the isolation rules and writes the
 // connection URLs to .env.database.local (ignored by git). Load them with
 // `. ./.env.database.local`. Never point it at a hosted database: it resets
-// the roles' passwords. Hosted databases use `bun db:bootstrap`.
+// the roles' passwords. On seacloud the first deploy makes the roles.
 
 const args = process.argv.slice(2);
 const option = (name: string) => {
@@ -30,9 +30,7 @@ const serverUrl =
   process.env.DATABASE_ADMIN_URL ??
   'postgresql://postgres:postgres@127.0.0.1:14322/postgres';
 if (!loopback.includes(new URL(serverUrl).hostname))
-  throw new Error(
-    'bun db:local only prepares a database on this machine. Use bun db:bootstrap for a hosted one.',
-  );
+  throw new Error('bun db:local only prepares a database on this machine.');
 
 const step = (text: string) => console.log(`- ${text}`);
 

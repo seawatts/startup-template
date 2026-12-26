@@ -5,14 +5,11 @@ import { sessionOptions } from './session-options';
 import { sharedLogin } from './shared-login';
 import { signInSource } from './sign-in-source';
 
-// Fallback production URL for OAuth proxy (used when Vercel env vars not available)
-const FALLBACK_PRODUCTION_URL = 'https://startup-template-mu.vercel.app';
-
-// Production URL for OAuth proxy - always use the production deployment
-// This allows OAuth to work from mobile devices even during local development
-const productionUrl = env.VERCEL_PROJECT_PRODUCTION_URL
+// Where a preview sends people through, because Google knows only the
+// production address. Without one each server signs people in itself.
+const productionURL = env.VERCEL_PROJECT_PRODUCTION_URL
   ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
-  : FALLBACK_PRODUCTION_URL;
+  : undefined;
 
 export const auth = betterAuth({
   // Cookie, database, secret and session settings, shared with the
@@ -37,7 +34,7 @@ export const auth = betterAuth({
     // so the proxy, which goes through the production one, stays out.
     signInSource.shared
       ? sharedLogin(signInSource.login)
-      : oAuthProxy({ productionURL: productionUrl }),
+      : oAuthProxy({ productionURL }),
     lastLoginMethod({
       storeInDatabase: true,
     }),

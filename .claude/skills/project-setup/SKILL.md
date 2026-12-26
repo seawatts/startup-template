@@ -24,7 +24,7 @@ Needed parts are added by themselves.
 
 Read the repository first, then ask only for what it doesn't say:
 
-- Is it new? Then start with `bun clone-project`, which makes the repository, database, analytics, hosting and secrets.
+- Is it new? Then start with `docs/agents/new-app.md` in the template: `bun new-app` makes a renamed copy, and seacloud gives it a database, sign-in, events and an address.
 - Is the repository public or private? Check with `gh repo view --json visibility`.
 - Is there an iPhone app, and a Mac that stays awake?
 - Who gives the go on production, and in which time zone do they live?
@@ -73,7 +73,7 @@ An app that wasn't cloned from this template: copy this folder into its `.claude
 
 ## The owner's go
 
-Ask, each time, before: provider settings, keys or domains; switching production deploys over; the first migration a workflow runs; installing anything that runs by itself on the Mac; creating a schedule; anything a real user would see. Never ask for a key in chat: the owner puts it in the secret manager.
+Ask, each time, before: provider settings, keys or domains; switching production deploys over; the first migration a workflow runs; installing anything that runs by itself on the Mac; creating a schedule; anything a real user would see. Never ask for a key in chat: the owner sets it with `sc secret set`.
 
 ## Improving this skill
 

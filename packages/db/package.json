@@ -25,7 +25,6 @@
   "name": "@seawatts/db",
   "private": true,
   "scripts": {
-    "bootstrap": "bun scripts/bootstrap-roles.ts",
     "clean": "git clean -xdf .turbo node_modules dist",
     "gen-migration": "drizzle-kit generate",
     "local": "bun scripts/local-database.ts",

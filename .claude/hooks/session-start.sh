@@ -30,7 +30,7 @@ bun install --frozen-lockfile >&2
 
 # Secrets set as cloud environment variables reach every shell. Unset them
 # for every command and name them (never their values), so the session tells
-# the user to move them to Infisical and rotate them (docs/agents/secrets.md).
+# the user to remove and rotate them (docs/agents/secrets.md).
 leaked="$("$root/scripts/session-env-secrets.sh" | paste -sd, - || true)"
 
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
@@ -46,7 +46,7 @@ fi
 
 leaked_note=""
 if [ -n "$leaked" ]; then
-  leaked_note="- SECRETS IN THE ENVIRONMENT: $leaked are set as cloud environment variables. They are unset for every command here; never use, print or copy them. Tell the user in your first reply to rotate them, delete them from the environment's variables and keep them only in Infisical."$'\n'
+  leaked_note="- SECRETS IN THE ENVIRONMENT: $leaked are set as cloud environment variables. They are unset for every command here; never use, print or copy them. Tell the user in your first reply to rotate them, delete them from the environment's variables and keep them only where the app runs (sc secret set)."$'\n'
 fi
 
 rm -f "$state/db-up" "$state/ready" "$state/failed"

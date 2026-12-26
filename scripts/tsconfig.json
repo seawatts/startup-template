@@ -6,5 +6,5 @@
   },
   "exclude": ["node_modules"],
   "extends": "@seawatts/tsconfig/node.json",
-  "include": ["*.ts", "clone-project", "release", "test", "checks"]
+  "include": ["*.ts", "release", "test", "checks"]
 }

@@ -1,7 +1,6 @@
 #!/bin/bash
 # Names of secrets that reached a cloud session's environment, never values.
-# Secrets belong in Infisical (scripts/agent-secrets.sh fetches production keys
-# on request), never in the cloud environment's variables: with them in every
+# Secrets belong in seacloud (docs/agents/secrets.md), never in the cloud environment's variables: with them in every
 # shell, a test run, seed or dev server can write to production. The
 # SessionStart hook unsets whatever this finds and tells the session.
 #

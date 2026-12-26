@@ -4,7 +4,7 @@
  * App Store Connect. Read only. The weekly upkeep run uses it
  * (.claude/skills/upkeep).
  *
- *   scripts/agent-secrets.sh run -- bun scripts/app-size.ts
+ *   scripts/apple-key.sh run -- bun scripts/app-size.ts
  *
  * The sizes are what Apple sends one iPhone, so a picture kept for other
  * screens or devices doesn't count. The Mac's TestFlight agent logs the
@@ -55,7 +55,7 @@ if (import.meta.main) {
   const privateKey = process.env.APP_STORE_CONNECT_PRIVATE_KEY;
   if (!keyId || !issuerId || !privateKey) {
     console.error(
-      'No App Store Connect API key in the environment: run it through scripts/agent-secrets.sh run --.',
+      'No App Store Connect API key in the environment: run it through scripts/apple-key.sh run --.',
     );
     process.exit(NO_KEY_EXIT);
   }

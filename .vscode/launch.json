@@ -1,11 +1,8 @@
 {
   "configurations": [
     {
-      "command": "infisical run -- bun test ${relativeFile}",
+      "command": "bun test ${relativeFile}",
       "cwd": "${workspaceFolder}",
-      "env": {
-        "INFISICAL_RUN": "true"
-      },
       "name": "Debug Current Test File",
       "request": "launch",
       "type": "node-terminal"
@@ -119,14 +116,13 @@
       "type": "bun"
     },
     {
-      "command": "infisical run -- bun run src/dev-server.ts",
+      "command": "bun run src/dev-server.ts",
       "cwd": "${workspaceFolder}/packages/mcp-server",
       "env": {
         "DEBUG": "*",
-        "INFISICAL_RUN": "true",
         "NODE_ENV": "development"
       },
-      "name": "MCP Server with Infisical",
+      "name": "MCP Server",
       "request": "launch",
       "type": "node-terminal"
     }

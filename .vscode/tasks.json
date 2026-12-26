@@ -83,7 +83,7 @@
       "type": "shell"
     },
     {
-      "command": "infisical run -- bun run build:test",
+      "command": "bun run build:test",
       "hide": true,
       "label": "vscode-extension:build:test",
       "options": {

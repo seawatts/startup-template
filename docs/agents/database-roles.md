@@ -46,12 +46,12 @@ An auth table gets one line: `GRANT … TO "startup_template_auth"`. A new funct
 ## What is automatic and what is one-time
 
 - Automatic, in every environment: everything in migrations (grants, revokes, forced row-level security, policies, functions), run as the migrator by `bun db:migrate`.
-- One-time per database, needs the admin URL: creating the four roles with random passwords and handing the schema to the migrator. Migrations cannot do it: the migrator may not create roles, and passwords do not belong in migration files.
-  - Hosted: `bun db:bootstrap` (`packages/db/scripts/bootstrap-roles.ts`), run by an operator. It stores each new URL in Infisical before it makes the role, never prints one, keeps a role that already exists exactly as it is, and refuses to run in CI or on the hosting platform. The full hosted setup is in [database-setup.md](database-setup.md).
+- One-time per database, needs an admin login: creating the four roles with random passwords and handing the schema to the migrator. Migrations cannot do it: the migrator may not create roles, and passwords do not belong in migration files.
+  - On seacloud: the first deploy makes the same roles, each with a password that nobody sees, and runs the migrations before each version starts. There is nothing to run by hand.
   - Local and CI: `bun db:local` makes the same roles on a PostgreSQL on this machine (new passwords each run), migrates as the migrator, checks isolation and writes the URLs to `.env.database.local` (ignored by git). `. ./.env.database.local` before running the app or the tests, so both run as the real roles.
-- Until a database has been bootstrapped, a role URL that is not set falls back to `POSTGRES_URL`. That keeps an old environment running; it is not isolation. `bun db:verify` fails on it.
+- Without the roles, a role URL that is not set falls back to `POSTGRES_URL`. That keeps an old environment running; it is not isolation. `bun db:verify` fails on it.
 
 ## Prove it
 
-- `bun db:verify`: the acceptance check for a new environment and after any role change. Each URL logs in as its role; a query without an organization returns nothing; inside one organization only its rows show; a cross-organization update changes nothing and a cross-organization insert is refused; the setting does not leak to the next query; web cannot read auth tables and auth cannot read tenant tables. It removes what it made.
+- `bun db:verify`: the acceptance check after any role change, against the database in `.env.database.local`. Each URL logs in as its role; a query without an organization returns nothing; inside one organization only its rows show; a cross-organization update changes nothing and a cross-organization insert is refused; the setting does not leak to the next query; web cannot read auth tables and auth cannot read tenant tables. It removes what it made.
 - `packages/db/tests/unit/isolation.test.ts`: every migration applied to a database made for the test, then the rules read from the catalog (`isolation-check.ts`). It fails when a table is unclassified, a tenant table lacks forced row-level security or a policy, or `anon`, `authenticated` or `PUBLIC` can reach anything.
