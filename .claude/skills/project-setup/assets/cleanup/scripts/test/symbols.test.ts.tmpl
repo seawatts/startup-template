@@ -1,0 +1,53 @@
+// The crash symbols of every upload (scripts/symbols.ts): kept before the
+// build goes out, and never half written.
+import { afterAll, expect, test } from 'bun:test';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { keepSymbols, symbolsKept } from '../symbols';
+
+const dir = mkdtempSync(join(tmpdir(), '{{SLUG}}-symbols-'));
+afterAll(() => rmSync(dir, { force: true, recursive: true }));
+
+const home = join(dir, 'symbols');
+const archive = join(dir, 'App.xcarchive');
+/** Stands in for `ditto`, which only a Mac has. */
+const zip = (from: string, to: string) => {
+  copyFileSync(join(from, 'App.app.dSYM/names'), to);
+  return true;
+};
+
+test("a build's symbols are kept, and a second archive's beside them", () => {
+  mkdirSync(join(archive, 'dSYMs/App.app.dSYM'), { recursive: true });
+  writeFileSync(join(archive, 'dSYMs/App.app.dSYM/names'), 'x');
+  expect(symbolsKept('202601020304', home)).toBe(false);
+  expect(basename(keepSymbols(archive, '202601020304', home, zip))).toBe(
+    'dSYMs.zip',
+  );
+  expect(symbolsKept('202601020304', home)).toBe(true);
+  expect(basename(keepSymbols(archive, '202601020304', home, zip))).toBe(
+    'dSYMs-2.zip',
+  );
+});
+
+test("an upload stops when its symbols can't be kept, and none count", () => {
+  const half = (_: string, to: string) => {
+    writeFileSync(to, 'half');
+    return false;
+  };
+  expect(() => keepSymbols(archive, '202601020305', home, half)).toThrow();
+  expect(readdirSync(join(home, '202601020305'))).toEqual([]);
+  expect(symbolsKept('202601020305', home)).toBe(false);
+  expect(() => keepSymbols(dir, '202601020306', home, zip)).toThrow();
+  expect(existsSync(join(home, '202601020306'))).toBe(false);
+  // No build number was found: nothing says the symbols are kept.
+  expect(symbolsKept('', home)).toBe(false);
+});

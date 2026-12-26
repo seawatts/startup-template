@@ -25,7 +25,7 @@ web=$(printf '%s\n' "$changed" | grep -vE \
   -e '^docs/agents/' \
   -e '^\.claude/' \
   -e '^skills/' \
-  -e '^scripts/(ios-|mac-cleanup)' \
+  -e '^scripts/(ios-|mac-cleanup|symbols)' \
   -e '^\.github/workflows/ios-(ui|nightly)\.yml$' \
   -e '^[^/]+\.md$' || true)
 

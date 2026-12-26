@@ -12,7 +12,8 @@
  * checkout: never another project's builds or simulators, never a shared
  * cache (Bun's, Homebrew's, Xcode's simulator runtimes). Everything it removes
  * is made again by the next install, build or test. It never removes
- * uncommitted work, a commit GitHub doesn't have, or anything a run is using.
+ * uncommitted work, a commit GitHub doesn't have, anything a run is using, or
+ * the only copy of a build's crash symbols (scripts/symbols.ts).
  *
  * The main checkout is {{ENV}}_MAC_CHECKOUT (default ~/{{MAC_CHECKOUT}}).
  * GitHub says which branches merged (GITHUB_TOKEN, or `gh auth token`).
@@ -32,6 +33,7 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { symbolsKept } from './symbols';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -44,7 +46,7 @@ export const EVERY_DAYS = 3;
 export const KEEP_RECENT_MS = 12 * HOUR_MS;
 /** How long each kind of leftover stays once nothing uses it. */
 export const KEEP = {
-  /** Archives Xcode keeps. App Store Connect has the uploaded build. */
+  /** Archives Xcode keeps, once their crash symbols are kept elsewhere. */
   archive: 30 * DAY_MS,
   /** Dependencies and build output of a worktree nobody is working in. */
   idleWorktree: 7 * DAY_MS,
@@ -58,7 +60,7 @@ export const KEEP = {
   simulator: 14 * DAY_MS,
   /** Temporary files of a runner or a check. */
   temporary: 2 * DAY_MS,
-  /** What an upload leaves, half a gigabyte each; nothing reads it again. */
+  /** What an upload leaves, half a gigabyte each, by the same rule. */
   upload: DAY_MS,
   /** A worktree's own iPhone build; builds run in the lanes. */
   worktreeBuild: DAY_MS,
@@ -260,15 +262,7 @@ const lastWritten = (path: string) =>
     ...readdirSync(path).map((name) => mtime(join(path, name))),
   );
 
-/** An upload's working folder: only the app inside says whose it is. */
-const holdsOurApp = (path: string) =>
-  (
-    spawnSync('find', [path, '-maxdepth', '4', '-name', '{{APP}}.ipa'], {
-      encoding: 'utf8',
-    }).stdout ?? ''
-  ).trim() !== '';
-
-/** The same for the zipped app an upload's checks leave. */
+/** Whether a zip or an .ipa holds {{APP}}: neither's own name has to say. */
 const zipsOurApp = (path: string) =>
   /(^|\/){{APP}}\.app\//m.test(
     spawnSync('unzip', ['-Z1', path], {
@@ -276,6 +270,43 @@ const zipsOurApp = (path: string) =>
       maxBuffer: 64 * 1024 ** 2,
     }).stdout ?? '',
   );
+
+/** {{APP}}'s .ipa in an upload's working folder, whatever it is called. */
+const ourIpa = (upload: string) =>
+  (
+    spawnSync('find', [upload, '-maxdepth', '4', '-name', '*.ipa'], {
+      encoding: 'utf8',
+    }).stdout ?? ''
+  )
+    .split('\n')
+    .filter(Boolean)
+    .find(zipsOurApp);
+
+/** A value in a property list; '' when it can't be read. */
+const plistValue = (key: string, plist: Buffer | null) =>
+  (
+    spawnSync('plutil', ['-extract', key, 'raw', '-o', '-', '-'], {
+      encoding: 'utf8',
+      input: plist ?? '',
+    }).stdout ?? ''
+  ).trim();
+
+/** The build number of an archive, or of the app an upload's folder holds. */
+function buildNumberOf(path: string): string {
+  if (path.endsWith('.xcarchive')) {
+    const info = join(path, 'Info.plist');
+    return plistValue(
+      'ApplicationProperties.CFBundleVersion',
+      existsSync(info) ? readFileSync(info) : null,
+    );
+  }
+  const ipa = ourIpa(path);
+  if (!ipa) return '';
+  return plistValue(
+    'CFBundleVersion',
+    spawnSync('unzip', ['-p', ipa, 'Payload/{{APP}}.app/Info.plist']).stdout,
+  );
+}
 
 const folders = (dir: string) =>
   existsSync(dir)
@@ -406,10 +437,17 @@ export function homeLeftovers(
   home: string,
   temporary: string,
   now: number,
+  /** Whether the crash symbols in an archive or upload are kept elsewhere. */
+  safe = (path: string) => symbolsKept(buildNumberOf(path)),
 ): Leftover[] {
   const found: Leftover[] = [];
   const add = (what: string, paths: string[]) => {
     for (const path of paths) found.push({ path, what });
+  };
+  const onlyCopy = (path: string) => {
+    if (safe(path)) return false;
+    console.log(`Kept ${path}: its crash symbols are kept nowhere else.`);
+    return true;
   };
   const queue = join(home, 'Library/Caches/{{SLUG}}-ios');
   for (const lane of folders(join(queue, 'lanes'))) {
@@ -457,7 +495,7 @@ export function homeLeftovers(
       'old archives',
       oldEntries(day, KEEP.archive, now, (name) =>
         /^{{APP}}( .*)?\.xcarchive$/.test(name),
-      ),
+      ).filter((path) => !onlyCopy(path)),
     );
   for (const runner of folders(home).filter((path) =>
     /^actions-runner-{{SLUG}}(-(ios|release))?(-\d+)?$/.test(basename(path)),
@@ -490,7 +528,7 @@ export function homeLeftovers(
   add('temporary files', [
     ...oldEntries(temporary, KEEP.upload, now, (name) =>
       name.startsWith('XcodeDistPipeline.'),
-    ).filter(holdsOurApp),
+    ).filter((path) => ourIpa(path) && !onlyCopy(path)),
     ...oldEntries(temporary, KEEP.upload, now, (name) =>
       /^DTAppAnalyzerExtractorOutput-.*\.zip$/.test(name),
     ).filter(zipsOurApp),
