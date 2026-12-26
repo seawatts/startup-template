@@ -16,16 +16,15 @@ interface BoxConfig {
 
 const boxConfigs: BoxConfig[] = [
   {
-    className: 'bg-secondary text-white',
+    className: 'bg-primary text-primary-foreground',
     title: 'payment.created',
   },
   {
-    className: 'bg-secondary/40 text-white',
+    className: 'bg-secondary text-secondary-foreground',
     title: 'payment.updated',
   },
   {
-    className:
-      'bg-secondary/20 border border-secondary border-dashed text-secondary',
+    className: 'bg-secondary/20 border border-dashed text-muted-foreground',
     title: 'payment.updated',
   },
 ];
