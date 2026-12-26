@@ -20,6 +20,7 @@
       "env": ["STRIPE_*"]
     },
     "@seawatts/web-app#build": {
+      "cache": false,
       "dependsOn": ["@seawatts/stripe#build"],
       "env": [
         "NEXT_PUBLIC_*",
