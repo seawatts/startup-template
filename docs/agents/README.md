@@ -17,6 +17,9 @@
 | [sign-in.md](sign-in.md) | Touching how people sign in, the sign-in screens, or session cookies |
 | [interfaces.md](interfaces.md) | Adding or changing a procedure: the catalog that feeds REST, OpenAPI, the SDK, the CLI, MCP and the docs reference |
 | [events.md](events.md) | A save that causes other work, anything scheduled for later, a cron, or a read tempted to write |
+| [ai.md](ai.md) | Calling a model |
+| [hosting.md](hosting.md) | Adding a setting or an outside service, anything about where the app runs |
+| [server.md](server.md) | The standalone API server, workflows on our own machine |
 | [observability.md](observability.md) | Reporting an error, adding an event or a log line, tracing a model call, setting up alerts |
 | [error-triage.md](error-triage.md) | Setting up the daily error triage routine for an app built from this template, or fixing an error it filed |
 | [project-setup skill](../../.claude/skills/project-setup/SKILL.md) | Starting an app from this template, or adding merge checks, a release workflow, iPhone builds and TestFlight, scheduled runs, stress tests or a Mac cleanup to one |
