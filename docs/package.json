@@ -1,10 +1,7 @@
 {
-  "dependencies": {
-    "mint": "4.2.420"
-  },
   "name": "@seawatts/docs",
   "private": true,
   "scripts": {
-    "dev": "mint dev"
+    "dev": "bunx mint@4.3.206 dev"
   }
 }

@@ -1,6 +1,6 @@
 {
   "devDependencies": {
-    "@happy-dom/global-registrator": "20.8.3",
+    "@happy-dom/global-registrator": "21.0.4",
     "@seawatts/db": "workspace:*",
     "@seawatts/tsconfig": "workspace:*",
     "@testing-library/jest-dom": "6.9.1",

@@ -29,9 +29,6 @@ const config: KnipConfig = {
     enumMembers: 'warn',
   },
   workspaces: {
-    '.': {
-      entry: 'checkly.config.ts',
-    },
     'apps/*': {
       entry: ['**/*.ts?(x)'],
       project: ['**/*.ts?(x)'],

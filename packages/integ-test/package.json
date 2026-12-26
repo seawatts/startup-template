@@ -6,7 +6,7 @@
     "postgres": "4.1.1"
   },
   "devDependencies": {
-    "@faker-js/faker": "10.3.0",
+    "@faker-js/faker": "10.6.0",
     "@seawatts/tsconfig": "workspace:*",
     "@types/node": "25.4.0",
     "testcontainers": "11.12.0",

@@ -1,3 +1,9 @@
+[install]
+# One flat node_modules. File tracing for the deployed server and the package
+# patches are proven with it; a rewritten lock file would switch to Bun's
+# isolated layout by itself.
+linker = "hoisted"
+
 [test]
 # Clean-checkout test runs: no credentials and no paid model calls.
 preload = ["./tooling/testing/src/unit-env.ts"]
