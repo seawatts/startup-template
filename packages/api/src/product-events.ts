@@ -71,12 +71,14 @@ export const productEventFor: Record<string, Tracked | Untracked> = {
   'org.delete': { event: 'organization_deleted' },
   'org.updateName': { event: 'organization_renamed' },
   'org.upsert': { event: 'organization_created' },
+  'orgMembers.acceptInvitation': { event: 'invitation_accepted' },
   'orgMembers.invite': {
     event: 'member_invited',
     properties: (input) => ({ role: input.role }),
   },
   'orgMembers.leave': { event: 'organization_left' },
   'orgMembers.remove': { event: 'member_removed' },
+  'orgMembers.revokeInvitation': { event: 'invitation_revoked' },
   'orgMembers.updateRole': {
     event: 'member_role_changed',
     properties: (input) => ({ role: input.role }),

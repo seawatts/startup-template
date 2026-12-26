@@ -1,6 +1,7 @@
 'use client';
 
 import { MetricLink } from '@seawatts/analytics';
+import { usePaymentsOn } from '@seawatts/stripe/guards/client';
 import { Tabs, TabsList, TabsTrigger } from '@seawatts/ui/tabs';
 import { usePathname } from 'next/navigation';
 
@@ -13,6 +14,7 @@ const settingsTabs = [
   {
     href: '/app/settings/billing',
     label: 'Billing',
+    needsPayments: true,
     value: 'billing',
   },
   // {
@@ -28,6 +30,9 @@ export default function SettingsLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const paymentsOn = usePaymentsOn();
+  // One tab is no choice, so the row shows only beside Billing.
+  const tabs = settingsTabs.filter((tab) => paymentsOn || !tab.needsPayments);
 
   // Determine the active tab based on the current pathname
   const activeTab =
@@ -40,29 +45,33 @@ export default function SettingsLayout({
       <div className="space-y-2">
         <div className="text-2xl font-bold">Settings</div>
         <div className="text-sm text-muted-foreground">
-          Manage your team plan, billing, and referrals.
+          {paymentsOn
+            ? 'Manage your organization, plan and billing.'
+            : 'Manage your organization and its members.'}
         </div>
       </div>
 
-      <Tabs value={activeTab}>
-        <TabsList>
-          {settingsTabs.map((tab) => (
-            <TabsTrigger
-              asChild
-              className="data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-              key={tab.value}
-              value={tab.value}
-            >
-              <MetricLink
-                href={tab.href}
-                metric="navigation_settings_tab_clicked"
+      {tabs.length > 1 && (
+        <Tabs value={activeTab}>
+          <TabsList>
+            {tabs.map((tab) => (
+              <TabsTrigger
+                asChild
+                className="data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+                key={tab.value}
+                value={tab.value}
               >
-                {tab.label}
-              </MetricLink>
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+                <MetricLink
+                  href={tab.href}
+                  metric="navigation_settings_tab_clicked"
+                >
+                  {tab.label}
+                </MetricLink>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      )}
 
       <div className="flex-1">{children}</div>
     </div>

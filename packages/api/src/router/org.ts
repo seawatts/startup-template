@@ -133,7 +133,7 @@ export const orgRouter = {
       return updatedOrg;
     }),
 
-  // Create a new organization with Stripe integration
+  // Create a new organization
   upsert: protectedProcedure
     .input(
       z.object({

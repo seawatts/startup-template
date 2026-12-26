@@ -17,7 +17,11 @@ The web app runs whole on seacloud: pages, API, workflows and crons in one conta
 | `POSTGRES_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `LOGIN_*` or `GOOGLE_*` | Seacloud sets them. `/api/health` answers 503 without the database, the secret or a way to sign in |
 | `POSTGRES_AUTH_URL`, `POSTGRES_WORKER_URL`, `DATABASE_CA_CERT`, `CRON_SECRET`, `WORKFLOW_POSTGRES_URL` | Seacloud sets them |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `EVENTS_KEY` | Seacloud sets them. Nothing is sent from servers or pages; errors are still logged |
-| `STRIPE_*`, `RESEND_API_KEY`, `OPENROUTER_API_KEY` | Only the call that uses it fails |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Payments are off (`paymentsOn()` in `@seawatts/stripe/payments`): every feature is open, nothing about plans shows, the billing procedures answer 404 |
+| `RESEND_API_KEY` and `EMAIL_FROM` | Email is off (`emailOn()` in `@seawatts/email/email-on`): an invitation shows a link to copy |
+| `OPENROUTER_API_KEY` | A model call fails |
+
+Payments and email turn on when the owner saves their keys and the app restarts; there is no other switch. Code that needs one asks the function above, and the screen works without it. In a component, ask `usePaymentsOn()`.
 
 `/api/health` (`packages/api/src/http/health.ts`) asks each database role one query and names the part that failed, so a deploy that can't work stops there and the old version stays.
 

@@ -12,6 +12,7 @@ import {
   useListOrganizations,
   useSession,
 } from '@seawatts/auth/client';
+import { usePaymentsOn } from '@seawatts/stripe/guards/client';
 import { Avatar, AvatarFallback, AvatarImage } from '@seawatts/ui/avatar';
 import {
   DropdownMenu,
@@ -51,6 +52,7 @@ export function NavUser() {
   const api = useORPC();
   const pathname = usePathname();
   const isOnboarding = pathname?.startsWith('/app/onboarding');
+  const paymentsOn = usePaymentsOn();
   const { setTheme, theme } = useTheme();
   const router = useRouter();
   const { data: session } = useSession();
@@ -184,16 +186,18 @@ export function NavUser() {
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
 
-                  <DropdownMenuItem asChild>
-                    <MetricLink
-                      href={'/app/settings/billing'}
-                      location="nav_user"
-                      metric="nav_user_billing_clicked"
-                    >
-                      <IconCurrencyDollar className="mr-1 size-4" />
-                      <span>Billing</span>
-                    </MetricLink>
-                  </DropdownMenuItem>
+                  {paymentsOn && (
+                    <DropdownMenuItem asChild>
+                      <MetricLink
+                        href={'/app/settings/billing'}
+                        location="nav_user"
+                        metric="nav_user_billing_clicked"
+                      >
+                        <IconCurrencyDollar className="mr-1 size-4" />
+                        <span>Billing</span>
+                      </MetricLink>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem asChild>
                     <MetricLink
                       href={'/app/settings/organization'}

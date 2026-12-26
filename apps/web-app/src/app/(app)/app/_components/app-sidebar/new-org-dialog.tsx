@@ -122,7 +122,7 @@ export function NewOrgDialog({ open, onOpenChange }: NewOrgDialogProps) {
     }
 
     try {
-      // Use the oRPC API to create a new organization with Stripe integration
+      // Use the oRPC API to create the organization
       const orgResult = await createOrganization({
         name: name,
       });
@@ -131,7 +131,7 @@ export function NewOrgDialog({ open, onOpenChange }: NewOrgDialogProps) {
         throw new Error('Failed to create organization');
       }
 
-      console.log('Organization created with Stripe integration:', {
+      console.log('Organization created:', {
         apiKeyId: orgResult.apiKey?.id,
         orgId: orgResult.org.id,
         orgName: orgResult.org.name,

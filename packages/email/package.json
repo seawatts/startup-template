@@ -2,11 +2,9 @@
   "dependencies": {
     "@react-email/components": "1.0.8",
     "@react-email/render": "2.0.4",
-    "@t3-oss/env-core": "0.13.10",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "resend": "6.38.1",
-    "zod": "catalog:"
+    "resend": "6.38.1"
   },
   "devDependencies": {
     "@seawatts/tsconfig": "workspace:*",
@@ -15,8 +13,9 @@
     "typescript": "catalog:"
   },
   "exports": {
-    ".": "./src/index.ts",
-    "./templates": "./src/templates/index.ts"
+    "./email-on": "./src/email-on.ts",
+    "./invitation-email": "./src/invitation-email.tsx",
+    "./send": "./src/send.ts"
   },
   "license": "MIT",
   "name": "@seawatts/email",

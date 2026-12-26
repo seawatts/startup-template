@@ -43,6 +43,11 @@ export type EntitlementKey = (typeof ENTITLEMENTS)[keyof typeof ENTITLEMENTS];
  */
 export type EntitlementsRecord = Record<EntitlementKey, boolean>;
 
+/** What everyone has in an app with payments off: everything. */
+export const ALL_ENTITLEMENTS = Object.fromEntries(
+  Object.values(ENTITLEMENTS).map((key) => [key, true]),
+) as EntitlementsRecord;
+
 /**
  * Type representing partial entitlements (for checking specific entitlements)
  */

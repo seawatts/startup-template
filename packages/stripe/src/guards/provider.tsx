@@ -11,6 +11,7 @@ interface StripeContextType {
   subscriptionInfo: SubscriptionInfo;
   entitlements: EntitlementsRecord;
   loading: boolean;
+  payments: boolean;
   checkEntitlement: (entitlement: EntitlementKey) => boolean;
 }
 
@@ -36,11 +37,13 @@ export function StripeProvider({
   children,
   entitlements,
   loading,
+  payments,
   subscriptionInfo,
 }: {
   children: ReactNode;
   entitlements?: EntitlementsRecord;
   loading: boolean;
+  payments?: boolean;
   subscriptionInfo?: SubscriptionInfo;
 }) {
   const granted = entitlements ?? ({} as EntitlementsRecord);
@@ -50,6 +53,7 @@ export function StripeProvider({
         checkEntitlement: (entitlement) => granted[entitlement] || false,
         entitlements: granted,
         loading,
+        payments: payments ?? false,
         subscriptionInfo: subscriptionInfo ?? noSubscription,
       }}
     >
@@ -64,4 +68,10 @@ export function useStripe() {
     throw new Error('useStripe must be used within a StripeProvider');
   }
   return context;
+}
+
+// Whether this app takes payments at all. False until the answer is in, so
+// nothing about plans shows and then goes away in an app without them.
+export function usePaymentsOn(): boolean {
+  return useContext(StripeContext)?.payments ?? false;
 }

@@ -16,7 +16,8 @@
     "./guards/client": "./src/guards/client.ts",
     "./guards/entitlement-types": "./src/guards/entitlement-types.ts",
     "./guards/entitlements-server": "./src/guards/entitlements-server.ts",
-    "./guards/subscription-server": "./src/guards/subscription-server.ts"
+    "./guards/subscription-server": "./src/guards/subscription-server.ts",
+    "./payments": "./src/payments.ts"
   },
   "license": "MIT",
   "name": "@seawatts/stripe",

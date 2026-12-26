@@ -126,7 +126,6 @@
         "apps/cli/src/guards/index.ts",
         "packages/analytics/src/components/index.ts",
         "packages/analytics/src/index.ts",
-        "packages/email/src/templates/index.ts",
         "packages/logger/src/index.ts",
         "packages/stripe/src/guards/client.ts",
         "packages/ui/src/custom/index.ts",
