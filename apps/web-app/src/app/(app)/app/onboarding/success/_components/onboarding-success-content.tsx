@@ -14,7 +14,7 @@ import { cn } from '@seawatts/ui/lib/utils';
 import { motion } from 'motion/react';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { env } from '~/env';
+import { useAppUrl } from '~/lib/use-app-url';
 
 // TODO: Re-enable when webhook wizard is re-implemented
 // import { RealTimeEventStream } from '../../_components/webhook-wizzard/real-time-event-stream';
@@ -34,6 +34,7 @@ export function OnboardingSuccessContent() {
   const webhookName = searchParams.get('webhookName');
   const redirectTo = searchParams.get('redirectTo') || undefined;
   const source = searchParams.get('source') || undefined;
+  const appUrl = useAppUrl();
   const [isSetupComplete, setIsSetupComplete] = useState(false);
 
   if (!orgName || !webhookName) {
@@ -61,7 +62,7 @@ export function OnboardingSuccessContent() {
     );
   }
 
-  const webhookUrl = `${env.NEXT_PUBLIC_WEBHOOK_BASE_URL || env.NEXT_PUBLIC_APP_URL || 'https://seawatts.sh'}/${orgName}/${webhookName}`;
+  const webhookUrl = `${appUrl}/${orgName}/${webhookName}`;
 
   return (
     <div className="flex min-h-[calc(100vh-12rem)] items-center justify-center p-4">

@@ -49,7 +49,7 @@ The Links area is the worked example; copy its files and rename. Each step has a
 
 - The browser sends the reads a screen makes at once as one request (`BatchLinkPlugin` in `react/config.ts`, `BatchHandlerPlugin` on the route, 20 at most). One request starts one server function and checks the session once; answers still stream back as each read finishes. An automated browser (`navigator.webdriver`) keeps one request per procedure so tests can hold, fail or watch a single one by its address.
 - A batch of reads shares its "who is asking" lookups through `requestRead` (`database.md`). Writes share nothing.
-- A write whose `Origin` is another site is refused with 403; `APP_URL` names the web app's address when it sits in front of the API server. Every answer is `Cache-Control: no-store`.
+- A write whose `Origin` is another site is refused with 403; the app's own addresses are `BETTER_AUTH_URL` and, when the web app sits in front of the API server, `APP_URL` ([hosting.md](hosting.md)). Every answer is `Cache-Control: no-store`.
 
 ## The session reader
 

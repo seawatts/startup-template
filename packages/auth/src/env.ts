@@ -1,5 +1,20 @@
+import { building } from '@seawatts/utils/hosting';
 import { createEnv } from '@t3-oss/env-nextjs';
 import { z } from 'zod';
+
+const given = {
+  BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+  BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+  LOGIN_CLIENT_ID: process.env.LOGIN_CLIENT_ID,
+  LOGIN_CLIENT_SECRET: process.env.LOGIN_CLIENT_SECRET,
+  LOGIN_URL: process.env.LOGIN_URL,
+  NODE_ENV: process.env.NODE_ENV,
+  VERCEL_ENV: process.env.VERCEL_ENV,
+  VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  VERCEL_URL: process.env.VERCEL_URL,
+};
 
 export const env = createEnv({
   /**
@@ -15,11 +30,15 @@ export const env = createEnv({
    */
   emptyStringAsUndefined: true,
 
-  /**
-   * You can't destruct `process.env` as a regular object in the Next.js edge runtimes (e.g.
-   * middlewares) or client-side so we need to destruct manually.
-   */
-  experimental__runtimeEnv: {},
+  runtimeEnv: building()
+    ? // Read by nothing but the build's look at each route (hosting.ts).
+      {
+        ...given,
+        BETTER_AUTH_SECRET: 'stand-in-while-building-never-on-a-server',
+        GOOGLE_CLIENT_ID: 'building',
+        GOOGLE_CLIENT_SECRET: 'building',
+      }
+    : given,
 
   /**
    * Specify your server-side environment variables schema here. This way you can ensure the app

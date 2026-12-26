@@ -4,26 +4,21 @@ import { z } from 'zod';
 
 export const env = createEnv({
   client: {
-    NEXT_PUBLIC_APP_ENV: z.string(),
-    NEXT_PUBLIC_POSTHOG_HOST: z.string(),
-    NEXT_PUBLIC_POSTHOG_KEY: z.string(),
     NEXT_PUBLIC_VERCEL_ENV: z.string().optional(),
   },
   extends: [vercel()],
 
   runtimeEnv: {
-    NEXT_PUBLIC_APP_ENV: process.env.NEXT_PUBLIC_APP_ENV,
-    NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
-    NEXT_PUBLIC_POSTHOG_KEY: process.env.NEXT_PUBLIC_POSTHOG_KEY,
     NEXT_PUBLIC_VERCEL_ENV: process.env.NEXT_PUBLIC_VERCEL_ENV,
     NODE_ENV: process.env.NODE_ENV,
     POSTHOG_HOST: process.env.POSTHOG_HOST,
     POSTHOG_KEY: process.env.POSTHOG_KEY,
   },
 
+  // Without these two nothing is sent (capture.ts, errors.ts).
   server: {
-    POSTHOG_HOST: z.string(),
-    POSTHOG_KEY: z.string(),
+    POSTHOG_HOST: z.string().optional(),
+    POSTHOG_KEY: z.string().optional(),
   },
 
   shared: {

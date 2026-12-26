@@ -181,11 +181,9 @@ bun ui-add
 
 ## Deployment
 
-### Web App (Vercel)
-```bash
-# Deploy to Vercel
-vercel --prod
-```
+### Web App
+The same commit runs on seacloud (`docs/agents/hosting.md`), where a push to
+`main` deploys it with nothing to fill in, and on Vercel (`vercel --prod`).
 
 ### CLI (NPM)
 ```bash

@@ -1,3 +1,4 @@
+import { release } from '@seawatts/utils/hosting';
 import { waitUntil } from '@vercel/functions';
 import { exceptionWeight } from './exception-budget';
 
@@ -74,9 +75,7 @@ export function reportServerError(
           sample_rate: weight,
           service,
           ...(context.userId ? {} : { $process_person_profile: false }),
-          ...(process.env.VERCEL_GIT_COMMIT_SHA
-            ? { release: process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 12) }
-            : {}),
+          ...(release() ? { release: release() as string } : {}),
         },
       };
       if (sink) await sink(sent);

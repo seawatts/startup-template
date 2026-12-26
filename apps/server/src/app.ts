@@ -44,11 +44,10 @@ export function createApp({ later, productName, workflow }: AppOptions) {
   return async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
 
-    if (pathname === '/api/health')
-      return Response.json(
-        { status: 'healthy', timestamp: new Date().toISOString() },
-        { headers: { 'Cache-Control': 'no-store' } },
-      );
+    if (pathname === '/api/health') {
+      const { handleHealth } = await import('@seawatts/api/http/health');
+      return handleHealth();
+    }
     if (pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`))
       return handleRpc(request);
     if (

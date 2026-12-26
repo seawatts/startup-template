@@ -4,6 +4,7 @@ import { FirstBentoAnimation } from '~/app/(marketing)/_components/first-bento-a
 import { FourthBentoAnimation } from '~/app/(marketing)/_components/fourth-bento-animation';
 import { SecondBentoAnimation } from '~/app/(marketing)/_components/second-bento-animation';
 import { ThirdBentoAnimation } from '~/app/(marketing)/_components/third-bento-animation';
+import { siteUrl } from '~/app/(marketing)/_lib/site-url';
 import { SecurityShieldBackground } from '../_components/security-shield-background';
 
 export const Highlight = ({
@@ -38,7 +39,6 @@ export const TEAM_PRICING = {
   PRICE_PER_SEAT_YEARLY: 8,
 } as const;
 
-const url = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 export const siteConfig = {
   benefits: [
     {
@@ -698,7 +698,7 @@ export const siteConfig = {
       role: 'Founder at Startup Hub',
     },
   ],
-  url,
+  url: siteUrl,
 };
 
 export type SiteConfig = typeof siteConfig;

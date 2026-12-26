@@ -11,6 +11,7 @@
     "@seawatts/id": "workspace:*",
     "@seawatts/logger": "workspace:*",
     "@seawatts/stripe": "workspace:*",
+    "@seawatts/utils": "workspace:*",
     "@t3-oss/env-nextjs": "catalog:",
     "@tanstack/react-query": "catalog:",
     "drizzle-orm": "catalog:",

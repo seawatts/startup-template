@@ -29,7 +29,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { env } from '~/env';
+import { useAppUrl } from '~/lib/use-app-url';
 
 // Constants
 const VALIDATION_REGEX = /^[a-z0-9-_]+$/;
@@ -235,11 +235,8 @@ export function OnboardingForm({
   };
 
   // Live URL preview
+  const baseUrl = useAppUrl();
   const webhookUrl = (() => {
-    const baseUrl =
-      env.NEXT_PUBLIC_WEBHOOK_BASE_URL ||
-      env.NEXT_PUBLIC_APP_URL ||
-      'https://seawatts.sh';
     if (!orgName) return `${baseUrl}/{org-name}/{webhook-name}`;
     if (!webhookName) return `${baseUrl}/${orgName}/{webhook-name}`;
     return `${baseUrl}/${orgName}/${webhookName}`;

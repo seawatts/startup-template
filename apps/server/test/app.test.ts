@@ -10,11 +10,11 @@ const app = createApp({ later: () => {}, productName: 'Test' });
 const call = (path: string, init?: RequestInit) =>
   app(new Request(`http://api.test${path}`, init));
 
-test('health answers', async () => {
+test('health answers, with or without a database here', async () => {
   const response = await call('/api/health');
-  expect(response.status).toBe(200);
-  expect(((await response.json()) as { status: string }).status).toBe(
-    'healthy',
+  const { status } = (await response.json()) as { status: string };
+  expect([response.status, status]).toEqual(
+    response.ok ? [200, 'healthy'] : [503, 'unhealthy'],
   );
 });
 

@@ -9,17 +9,8 @@ export const env = createEnv({
   extends: [vercel()],
 
   runtimeEnv: {
-    EMAIL_FROM: process.env.EMAIL_FROM,
-    EMAIL_REPLY_TO: process.env.EMAIL_REPLY_TO,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NODE_ENV: process.env.NODE_ENV,
-    RESEND_API_KEY: process.env.RESEND_API_KEY,
-  },
-
-  server: {
-    EMAIL_FROM: z.string().default('noreply@seawatts.sh'),
-    EMAIL_REPLY_TO: z.string().default('noreply@seawatts.sh'),
-    RESEND_API_KEY: z.string(),
   },
 
   shared: {

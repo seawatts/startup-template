@@ -6,6 +6,11 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
   const { wireWorkflows } = await import('@seawatts/api/workflows/wire');
   await wireWorkflows();
+  // A server of our own runs the queue itself; on Vercel this does nothing.
+  const { startPostgresWorld } = await import(
+    '@seawatts/api/workflows/postgres-world'
+  );
+  await startPostgresWorld();
 }
 
 // Every request that throws reports once, grouped by its route

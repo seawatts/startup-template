@@ -137,7 +137,13 @@ async function check(trace: string): Promise<Result> {
     await Bun.write(load, loader);
     const run = Bun.spawn(
       [runtime, load, inside(join(app, entry)), ...externals.keys()],
-      { cwd: inside(app), stderr: 'pipe', stdout: 'ignore' },
+      {
+        cwd: inside(app),
+        // Part of the build, so without settings, as in `next build`.
+        env: { ...process.env, NEXT_PHASE: 'phase-production-build' },
+        stderr: 'pipe',
+        stdout: 'ignore',
+      },
     );
     const [code, stderr] = await Promise.all([
       run.exited,
