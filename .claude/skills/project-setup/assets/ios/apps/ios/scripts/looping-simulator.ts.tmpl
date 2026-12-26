@@ -1,7 +1,8 @@
 // A simulator whose wallpaper program crashes and starts again without end,
 // because the wallpapers it saved are damaged. Tests still pass on it, but the
 // Mac shows a "PosterBoard quit unexpectedly" window for every crash, and only
-// an erased or a new simulator is free of it.
+// an erased or a new simulator is free of it. A Watch simulator doesn't log
+// this program, so nothing is ever found on one.
 import { spawnSync } from 'node:child_process';
 
 /** How far back to look, so that the log is read in seconds. */
