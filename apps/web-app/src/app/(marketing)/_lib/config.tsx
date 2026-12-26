@@ -17,7 +17,7 @@ export const Highlight = ({
   return (
     <span
       className={cn(
-        'p-1 py-0.5 font-medium dark:font-semibold text-secondary',
+        'p-1 py-0.5 font-medium dark:font-semibold text-primary',
         className,
       )}
     >
@@ -440,7 +440,7 @@ export const siteConfig = {
       },
       {
         betaFree: false,
-        buttonColor: 'bg-secondary text-white',
+        buttonColor: 'bg-primary text-primary-foreground',
         buttonText: 'Start Trial',
         description: 'Ideal for development teams',
         features: [
