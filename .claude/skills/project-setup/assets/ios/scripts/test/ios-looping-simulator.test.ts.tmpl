@@ -1,0 +1,40 @@
+// Finding a simulator that crashes its wallpaper program without end
+// (apps/ios/scripts/looping-simulator.ts).
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  isLooping,
+  LOOPING_STARTS,
+} from '../../apps/ios/scripts/looping-simulator';
+
+const start = (pid: number, boot: number) =>
+  `2026-01-01 10:00:00.000 Df launchd_sim[${boot}:2c9aaa2] [user/501/com.apple.PosterBoard [${pid}]:] Successfully spawned PosterBoard[${pid}] because launch job demand`;
+const starts = (n: number, boot = 82790) =>
+  Array.from({ length: n }, (_, i) => start(boot + i, boot)).join('\n');
+
+test('short runs in a row are no loop, whatever came before', () => {
+  const boots = Array.from({ length: 9 }, (_, i) => starts(1, 1000 + i));
+  expect(isLooping(boots.join('\n'))).toBe(false);
+  expect(isLooping([starts(20, 1000), starts(1, 2000)].join('\n'))).toBe(false);
+  expect(isLooping([...boots, starts(20, 2000)].join('\n'))).toBe(true);
+});
+
+test('only a wallpaper program that starts over and over is a loop', () => {
+  expect(isLooping('')).toBe(false);
+  expect(isLooping(`Timestamp Ty Process\n${starts(1)}`)).toBe(false);
+  expect(isLooping(starts(LOOPING_STARTS - 1))).toBe(false);
+  expect(isLooping(starts(LOOPING_STARTS))).toBe(true);
+});
+
+test('the queue erases in one place, and only simulators it owns', () => {
+  const queue = readFileSync(
+    join(import.meta.dir, '../../apps/ios/scripts/simulator-queue.ts'),
+    'utf8',
+  );
+  const [before = '', ...after] = queue.split("'erase'");
+  expect(after).toHaveLength(1);
+  expect(before.slice(before.lastIndexOf('function '))).toContain(
+    'for (const udid of owned)',
+  );
+});

@@ -38,6 +38,10 @@ Each project has its own lanes, so two or three of them together can start far m
 - `person` is for a job somebody waits on and for TestFlight, `quick` for about a minute's work, `later` for what can wait for the night.
 - `bun scripts/mac-slots.ts set --floor 2 --max 6` changes the numbers for everybody. Measure before raising them.
 
+## "PosterBoard quit unexpectedly"
+
+PosterBoard draws iOS's wallpaper. When a simulator's saved wallpapers get damaged, it crashes several times a minute and the Mac shows a window each time, while the tests still pass. The queue notices that at the end of a run and erases that simulator. It only erases simulators it made. An app with a queue of its own copies `apps/ios/scripts/looping-simulator.ts` and calls `wallpaperLoops(udid)` before it shuts a simulator down. The simulator must still be on, and xcodebuild shuts down one it started itself, so start it first (`simctl bootstatus <udid> -b`).
+
 ## What made it fast
 
 Measured on the app this came from, December 2026:
