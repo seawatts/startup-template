@@ -2,6 +2,8 @@ import { betterAuth } from 'better-auth';
 import { lastLoginMethod, oAuthProxy, organization } from 'better-auth/plugins';
 import { env } from './env';
 import { sessionOptions } from './session-options';
+import { sharedLogin } from './shared-login';
+import { signInSource } from './sign-in-source';
 
 // Fallback production URL for OAuth proxy (used when Vercel env vars not available)
 const FALLBACK_PRODUCTION_URL = 'https://startup-template-mu.vercel.app';
@@ -18,7 +20,7 @@ export const auth = betterAuth({
   ...sessionOptions,
 
   emailAndPassword: {
-    enabled: false, // Only using Google OAuth
+    enabled: false, // Only Google, and Apple on seacloud
   },
   // Debug: log API errors
   onAPIError: {
@@ -31,9 +33,11 @@ export const auth = betterAuth({
   // },
 
   plugins: [
-    oAuthProxy({
-      productionURL: productionUrl,
-    }),
+    // The shared service sends people straight back to each app's own address,
+    // so the proxy, which goes through the production one, stays out.
+    signInSource.shared
+      ? sharedLogin(signInSource.login)
+      : oAuthProxy({ productionURL: productionUrl }),
     lastLoginMethod({
       storeInDatabase: true,
     }),
@@ -56,14 +60,9 @@ export const auth = betterAuth({
     }),
   ],
 
-  socialProviders: {
-    google: {
-      clientId: env.GOOGLE_CLIENT_ID,
-      clientSecret: env.GOOGLE_CLIENT_SECRET,
-      // Left to the OAuth proxy; set it only if Google Cloud Console needs it.
-      // redirectURI: `${productionUrl}/api/auth/callback/google`,
-    },
-  },
+  // The redirect address is left to the OAuth proxy; set `redirectURI` here
+  // only if Google Cloud Console needs it.
+  socialProviders: signInSource.shared ? {} : { google: signInSource.google },
 
   // Trusted origins for CORS and the native app's deep links (scheme
   // prefixes, matched with startsWith).
