@@ -40,7 +40,7 @@ Each project has its own lanes, so two or three of them together can start far m
 
 ## "PosterBoard quit unexpectedly"
 
-PosterBoard draws iOS's wallpaper. When a simulator's saved wallpapers get damaged, it crashes several times a minute and the Mac shows a window each time, while the tests still pass. The queue notices that at the end of a run and erases that simulator. It only erases simulators it made. An app with a queue of its own copies `apps/ios/scripts/looping-simulator.ts` and calls `wallpaperLoops(udid)` before it shuts a simulator down. The simulator must still be on, and xcodebuild shuts down one it started itself, so start it first (`simctl bootstatus <udid> -b`).
+PosterBoard draws iOS's wallpaper. When a simulator's saved wallpapers get damaged, it crashes several times a minute and the Mac shows a window each time, while the tests still pass. The queue notices that at the end of a run and erases that simulator. It only erases simulators it made for the lane the run holds. This covers iPhone simulators: a Watch one doesn't log PosterBoard. An app with a queue of its own copies `apps/ios/scripts/looping-simulator.ts` and calls `wallpaperLoops(udid)` before it shuts a simulator down. The simulator must still be on, and xcodebuild shuts down one it started itself, so start it first (`simctl bootstatus <udid> -b`).
 
 ## What made it fast
 
