@@ -5,6 +5,7 @@ import {
   type StatementCounts,
 } from '@seawatts/db/statement-count';
 import { debug } from '@seawatts/logger';
+import { inProduction } from '@seawatts/utils/hosting';
 import type { Context } from './context';
 import { productEventFor } from './product-events';
 
@@ -21,7 +22,7 @@ const log = debug('seawatts:orpc');
 // before it reaches the database.
 // Production reports the write and lets it through, so a path the tests
 // missed is found without breaking the page.
-if (process.env.VERCEL_ENV === 'production')
+if (inProduction())
   handleWritesInReads((error) =>
     console.error(
       JSON.stringify({
@@ -87,7 +88,7 @@ async function recordTiming(
   context: Context,
   timing: { counts: StatementCounts; ms: number; ok: boolean },
 ) {
-  if (process.env.VERCEL_ENV !== 'production' && !timingsInTests) return;
+  if (!inProduction() && !timingsInTests) return;
   try {
     const { captureProductEvent } = await import('@seawatts/analytics/capture');
     void captureProductEvent({

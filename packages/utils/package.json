@@ -7,7 +7,8 @@
     "typescript": "catalog:"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./hosting": "./src/hosting.ts"
   },
   "license": "MIT",
   "name": "@seawatts/utils",

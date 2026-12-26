@@ -18,7 +18,7 @@ Workflows live in `packages/api/src/workflows` ([events.md](events.md)); both ho
 - `bun run build` in `apps/server` runs `workflow build`, which follows the server's imports to those files and writes `.well-known/workflow/v1/flow.mjs`. The server refuses to start without it.
 - `src/workflow-transform.ts` (preloaded by `bunfig.toml`) compiles code that starts workflows in step mode as it loads, so `start()` gets the same workflow ids the bundle has.
 - The queue runs in the server's process and hands deliveries straight to the flow handler (`registerHandler`), with no HTTP hop.
-- Development keeps runs under `.workflow-data`. A hosted server sets `WORKFLOW_TARGET_WORLD=@workflow/world-postgres` and `WORKFLOW_POSTGRES_URL`, and runs `bunx --package=@workflow/world-postgres bootstrap` once per database (it is idempotent). The flow route has no authentication of its own in that mode: don't expose `/.well-known/workflow/` past the server's own network.
+- Development keeps runs under `.workflow-data`. A hosted server sets `WORKFLOW_POSTGRES_URL`; at start it makes the tables there and takes work from the queue (`packages/api/src/workflows/postgres-world.ts`). The flow route has no authentication of its own in that mode: don't expose `/.well-known/workflow/` past the server's own network.
 - The schedule reconciliation that Vercel Cron runs for the web app runs hourly on a timer in `main.ts`.
 
 ## Running it
@@ -30,4 +30,4 @@ Workflows live in `packages/api/src/workflows` ([events.md](events.md)); both ho
 
 ## Not included yet
 
-Running the web app's pages without Next (see the TanStack Start comparison), a deploy target for seacloud, and per-host dashboards.
+Running the web app's pages without Next (see the TanStack Start comparison), and per-host dashboards. The whole web app on seacloud, pages and API in one: [hosting.md](hosting.md).

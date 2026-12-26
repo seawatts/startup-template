@@ -1,13 +1,11 @@
+import { publicOrigins } from '@seawatts/utils/hosting';
+
 /**
  * The sites whose pages may send a write with someone's cookie: this
- * address, plus `APP_URL` when the pages are served from another one (the
- * web app in front of the API server). Comma-separated for several.
+ * address, plus the app's own public ones (hosting.ts).
  */
 export function trustedOrigins(request: Request, env = process.env) {
-  const origins = new Set([new URL(request.url).origin]);
-  for (const url of (env.APP_URL ?? '').split(','))
-    if (URL.canParse(url.trim())) origins.add(new URL(url.trim()).origin);
-  return origins;
+  return new Set([new URL(request.url).origin, ...publicOrigins(env)]);
 }
 
 /**

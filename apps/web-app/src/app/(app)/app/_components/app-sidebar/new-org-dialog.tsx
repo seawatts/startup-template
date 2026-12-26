@@ -24,7 +24,7 @@ import { IconLoader2 } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { env } from '~/env';
+import { useAppUrl } from '~/lib/use-app-url';
 
 interface NewOrgDialogProps {
   open: boolean;
@@ -60,11 +60,8 @@ export function NewOrgDialog({ open, onOpenChange }: NewOrgDialogProps) {
   const isLoading = isCreatingOrg || isCreatingWebhook;
 
   // Live URL preview
+  const baseUrl = useAppUrl();
   const webhookUrl = (() => {
-    const baseUrl =
-      env.NEXT_PUBLIC_WEBHOOK_BASE_URL ||
-      env.NEXT_PUBLIC_APP_URL ||
-      'https://seawatts.sh';
     if (!name) return `${baseUrl}/{org-name}/{webhook-name}`;
     if (!webhookName) return `${baseUrl}/${name}/{webhook-name}`;
     return `${baseUrl}/${name}/${webhookName}`;

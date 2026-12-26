@@ -11,14 +11,15 @@ import {
 import { CopyButton } from '@seawatts/ui/custom/copy-button';
 import { Skeleton } from '@seawatts/ui/skeleton';
 import { useQuery } from '@tanstack/react-query';
-import { env } from '~/env';
 import { maskApiKey } from '~/lib/mask-api-key';
+import { useAppUrl } from '~/lib/use-app-url';
 
 export function SectionCards() {
   const api = useORPC();
   const apiKeys = useQuery(api.apiKeys.allWithLastUsage.queryOptions());
   // TODO: Re-enable when webhooks are re-implemented
   // const webhooks = api.webhooks.all.useQuery();
+  const appUrl = useAppUrl();
   const org = useQuery(api.org.current.queryOptions());
 
   // TODO: Re-enable when webhooks are re-implemented
@@ -26,7 +27,7 @@ export function SectionCards() {
   const webhook: { id: string; name: string } | null = null;
   const apiKey = apiKeys.data?.[0];
   const maskedApiKey = apiKey ? maskApiKey(apiKey.key) : '';
-  const webhookUrl = `${env.NEXT_PUBLIC_WEBHOOK_BASE_URL || env.NEXT_PUBLIC_APP_URL || 'https://seawatts.sh'}/${org.data?.name}/webhook-name`;
+  const webhookUrl = `${appUrl}/${org.data?.name}/webhook-name`;
   const webhookConfigComments = `
 # seawatts Webhook Configuration
 # For more information, visit: https://docs.seawatts.sh/configuration

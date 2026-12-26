@@ -37,3 +37,7 @@ export function openPools(
     ),
   );
 }
+
+/** One query per role: throws when the database can't be reached. */
+export const databasesAnswer = () =>
+  Promise.all(pools().map((sql) => sql`select 1`));

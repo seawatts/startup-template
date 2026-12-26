@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@seawatts/id": "workspace:*",
+    "@seawatts/utils": "workspace:*",
     "date-fns": "catalog:",
     "drizzle-orm": "catalog:",
     "drizzle-seed": "0.3.1",

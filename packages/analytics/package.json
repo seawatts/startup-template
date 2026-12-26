@@ -2,6 +2,7 @@
   "dependencies": {
     "@seawatts/auth": "workspace:*",
     "@seawatts/ui": "workspace:*",
+    "@seawatts/utils": "workspace:*",
     "@t3-oss/env-nextjs": "catalog:",
     "@vercel/analytics": "1.6.1",
     "@vercel/functions": "^3.11.3",

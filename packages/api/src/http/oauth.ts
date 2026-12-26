@@ -1,4 +1,5 @@
 import { captureProductEvent } from '@seawatts/analytics/capture';
+import { publicOrigins } from '@seawatts/utils/hosting';
 import {
   type Addresses,
   AppRefused,
@@ -24,16 +25,11 @@ export const oauthPaths = {
 } as const;
 
 /**
- * The address people and apps use: APP_URL's first entry when the pages
- * sit in front of the API server, otherwise the request's own.
+ * The address people and apps use, from the settings (hosting.ts); without
+ * any, the request's own.
  */
 export function addressesOf(request: Request, env = process.env): Addresses {
-  const configured = (env.APP_URL ?? '').split(',')[0]?.trim();
-  const issuer =
-    configured && URL.canParse(configured)
-      ? new URL(configured).origin
-      : new URL(request.url).origin;
-  return { issuer };
+  return { issuer: publicOrigins(env)[0] ?? new URL(request.url).origin };
 }
 
 /** No cookies are involved, so any page or app may ask. */

@@ -9,6 +9,7 @@ import { reportServerError } from '@seawatts/analytics/errors';
 import { reconcileSchedulesNow } from '@seawatts/api/http/cron-schedules';
 import { openPools } from '@seawatts/api/http/open-connections';
 import { productName } from '@seawatts/api/http/product';
+import { preparePostgresWorld } from '@seawatts/api/workflows/postgres-world';
 import { wireWorkflows } from '@seawatts/api/workflows/wire';
 import { createApp } from './app';
 import { afterAnswers } from './later';
@@ -22,8 +23,9 @@ const hosted = process.env.NODE_ENV === 'production';
 const workflow = await loadWorkflowRoutes();
 await wireWorkflows();
 // The workflow backend: on this machine in development (`.workflow-data`),
-// Postgres beside the app when WORKFLOW_TARGET_WORLD names
-// @workflow/world-postgres. Started once, before the first request.
+// Postgres beside the app when WORKFLOW_POSTGRES_URL is set. Started once,
+// before the first request.
+await preparePostgresWorld();
 const { getWorld } = await import('workflow/runtime');
 const world = await getWorld();
 // Both of those run the queue in this process, so its deliveries go

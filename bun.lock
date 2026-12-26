@@ -129,6 +129,7 @@
         "@tabler/icons-react": "3.40.0",
         "@tanstack/react-query": "catalog:",
         "@tanstack/react-table": "8.21.3",
+        "@workflow/world-postgres": "5.2.0",
         "better-auth": "catalog:",
         "date-fns": "catalog:",
         "drizzle-orm": "catalog:",
@@ -194,6 +195,7 @@
       "dependencies": {
         "@seawatts/auth": "workspace:*",
         "@seawatts/ui": "workspace:*",
+        "@seawatts/utils": "workspace:*",
         "@t3-oss/env-nextjs": "catalog:",
         "@vercel/analytics": "1.6.1",
         "@vercel/functions": "^3.11.3",
@@ -229,6 +231,7 @@
         "@seawatts/id": "workspace:*",
         "@seawatts/logger": "workspace:*",
         "@seawatts/stripe": "workspace:*",
+        "@seawatts/utils": "workspace:*",
         "@t3-oss/env-nextjs": "catalog:",
         "@tanstack/react-query": "catalog:",
         "drizzle-orm": "catalog:",
@@ -266,6 +269,7 @@
       "dependencies": {
         "@seawatts/db": "workspace:*",
         "@seawatts/id": "workspace:*",
+        "@seawatts/utils": "workspace:*",
         "@t3-oss/env-nextjs": "catalog:",
         "better-auth": "catalog:",
         "next": "catalog:",
@@ -284,6 +288,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@seawatts/id": "workspace:*",
+        "@seawatts/utils": "workspace:*",
         "date-fns": "catalog:",
         "drizzle-orm": "catalog:",
         "drizzle-seed": "0.3.1",

@@ -19,7 +19,7 @@ import { Textarea } from '@seawatts/ui/textarea';
 import { BookOpen, FileText, HelpCircle, Terminal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { env } from '~/env';
+import { useAppUrl } from '~/lib/use-app-url';
 
 interface LocalDevelopmentSetupProps {
   orgName: string;
@@ -35,9 +35,10 @@ export function LocalDevelopmentSetup({
   source,
 }: LocalDevelopmentSetupProps) {
   const router = useRouter();
+  const appUrl = useAppUrl();
   const [selectedTab, setSelectedTab] = useState('cli');
 
-  const webhookUrl = `${env.NEXT_PUBLIC_WEBHOOK_BASE_URL || env.NEXT_PUBLIC_APP_URL || 'https://seawatts.sh'}/${orgName}/${webhookName}`;
+  const webhookUrl = `${appUrl}/${orgName}/${webhookName}`;
 
   // Generate the seawatts.yml content
   const generateseawattsYml = () => {

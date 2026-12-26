@@ -2,6 +2,7 @@
   "dependencies": {
     "@seawatts/db": "workspace:*",
     "@seawatts/id": "workspace:*",
+    "@seawatts/utils": "workspace:*",
     "@t3-oss/env-nextjs": "catalog:",
     "better-auth": "catalog:",
     "next": "catalog:",

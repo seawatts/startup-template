@@ -72,6 +72,7 @@ const TESTS = [
   './packages/db',
   './packages/sdk',
   './packages/stripe',
+  './packages/utils',
 ];
 
 /** The Swift package that holds the app's logic, tested without a simulator. */

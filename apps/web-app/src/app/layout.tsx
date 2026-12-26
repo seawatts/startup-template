@@ -13,22 +13,18 @@ import { AnalyticsProviders } from '@seawatts/analytics/providers';
 import { ORPCReactProvider } from '@seawatts/api/react/react';
 import { Suspense } from 'react';
 import { BillingProvider } from '~/components/billing-provider';
-import { env } from '~/env';
+import { siteUrl } from './(marketing)/_lib/site-url';
 
 export const metadata: Metadata = {
   description:
     'Production-ready monorepo template for building startups with AI-powered development workflows.',
-  metadataBase: new URL(
-    env.VERCEL_ENV === 'production'
-      ? 'https://seawatts.sh'
-      : 'http://localhost:3000',
-  ),
+  metadataBase: new URL(siteUrl),
   openGraph: {
     description:
       'Production-ready monorepo template for building startups with AI-powered development workflows.',
     siteName: 'Startup Template',
     title: 'AI-Powered Startup Template',
-    url: 'https://seawatts.sh',
+    url: siteUrl,
   },
   title: 'AI-Powered Startup Template',
   twitter: {

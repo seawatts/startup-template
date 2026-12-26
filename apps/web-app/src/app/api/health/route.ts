@@ -1,11 +1,7 @@
-import { type NextRequest, NextResponse } from 'next/server';
+import { handleHealth } from '@seawatts/api/http/health';
 
-export async function GET(_req: NextRequest) {
-  const health = {
-    environment: process.env.NODE_ENV || 'development',
-    status: 'healthy',
-    timestamp: new Date().toISOString(),
-  };
+export const dynamic = 'force-dynamic';
 
-  return NextResponse.json(health, { status: 200 });
+export function GET() {
+  return handleHealth();
 }
