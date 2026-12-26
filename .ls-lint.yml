@@ -59,7 +59,6 @@ ignore:
   - .fastembed_cache
   # Vitest cache (including nested in node_modules)
   - .vite
-  - vitest
   - deps_ssr
   # Auto-generated SDKs (Speakeasy)
   - sdks/typescript
