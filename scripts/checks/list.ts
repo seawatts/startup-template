@@ -70,6 +70,7 @@ const TESTS = [
   './packages/api',
   './packages/auth',
   './packages/db',
+  './packages/email',
   './packages/sdk',
   './packages/stripe',
   './packages/utils',

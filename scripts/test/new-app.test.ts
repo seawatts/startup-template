@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { copy, type NewApp, problems, renamed } from '../new-app';
+import { copy, type NewApp, parts, problems, renamed } from '../new-app';
 
 const app: NewApp = {
   host: 'tide-table.example.com',
@@ -63,6 +63,38 @@ test("the copy has the app's own names, and none of the template's", async () =>
   expect(
     left.split('\n').filter((line) => line && !line.includes('seawatts-sh/')),
   ).toEqual([]);
+});
+
+test('a part comes only when asked for, and nothing names one that did not', async () => {
+  const has = async (root: string, part: string) =>
+    (
+      await Bun.$`ls -d ${parts[part]?.files.map((file) => join(root, file))}`
+        .nothrow()
+        .quiet()
+    ).exitCode === 0;
+  for (const part of Object.keys(parts))
+    expect(await has(folder, part)).toBe(false);
+  // Those that may stay: rules for a folder that can come later.
+  const names =
+    await Bun.$`grep -rnIE "packages/ai|@seawatts/ai\\b|agents/ai\\.md|\\(ai\\.md|chrome-extension|apps/ios" ${folder} --exclude=bun.lock --exclude-dir=.claude --exclude-dir=.cursor --exclude=list.ts --exclude=checks.test.ts`
+      .nothrow()
+      .text();
+  expect(names).toBe('');
+  const checks = await Bun.file(join(folder, 'scripts/checks/list.ts')).text();
+  expect(checks).not.toContain('chrome-extension');
+
+  const full = await mkdtemp(join(tmpdir(), 'new-app-full-'));
+  try {
+    await copy(template, full, app, Object.keys(parts));
+    for (const [name, { mentions }] of Object.entries(parts)) {
+      expect(await has(full, name)).toBe(true);
+      // Every mention is really there to take out.
+      for (const [file, mention] of Object.entries(mentions))
+        expect(await Bun.file(join(full, file)).text()).toMatch(mention);
+    }
+  } finally {
+    await rm(full, { force: true, recursive: true });
+  }
 });
 
 test("a title with a dollar sign's meaning in it is taken as it is", () => {

@@ -13,15 +13,19 @@ The link comes first. Build the product after that.
      --repo <owner>/tide-table --to ../tide-table
    ```
 
-   It copies every file, writes the app's name, schema, address and repository where the template had its own, and installs the packages. Applied migrations change too, which is only right because this app's database is still empty.
+   Add `--with` and what the app needs from the start, separated by commas: `ai` (model calls), `extension` (Chrome), `ios` (the iPhone app). Without it they stay behind, with everything that names them. To add one later, make a second copy with it and take its folder and the lines that name it from there (`parts` in `scripts/new-app.ts` lists them), then `bun install`.
+
+   Payments and email are always in the code and off until the app has their keys ([hosting.md](hosting.md#what-a-server-needs)).
+
+   The command writes the app's name, schema, address and repository where the template had its own, and installs the packages. Applied migrations change too, which is only right because this app's database is still empty.
 4. Commit, make the repository private on GitHub, and push the first commit to `main`. The template itself is public; an app is not.
 5. `sc deploy create <commit> --project <name>`, then `sc deploy list --project <name>` until it is `live`. Seacloud makes the database, the logins, sign-in, the cron key and the events address. There is nothing to fill in ([hosting.md](hosting.md)).
 6. New apps are private: take a pass with `sc access pass <name>`, see that `/api/health` answers 200, and give the owner the link.
-7. Keys of other services, when the app first needs them ([secrets.md](secrets.md)).
+7. Keys of other services such as Stripe and Resend, when the app first needs them ([secrets.md](secrets.md)).
 8. The project's rules, checks and schedules: the [project-setup skill](../../.claude/skills/project-setup/SKILL.md).
 
 ## What still says "template"
 
-- The marketing pages: text, prices, testimonials and links in `apps/web-app/src/app/(marketing)/_lib/config.tsx`. Rewrite or remove them before the app is opened to anybody.
+- The marketing pages: text, prices, testimonials, the apps it names and links in `apps/web-app/src/app/(marketing)/_lib/config.tsx`. Rewrite or remove them before the app is opened to anybody.
 - The package scope `@seawatts/`, which nobody outside sees, except in the published SDK and CLI.
-- The iPhone app and the extension, which have names and ids of their own.
+- The iPhone app and the extension, if you asked for them, which have names and ids of their own.

@@ -3,7 +3,7 @@
 // and after is in docs/agents/new-app.md.
 //
 //   bun new-app tide-table --title 'Tide table' --host tide-table.example.com \
-//     --repo you/tide-table --to ../tide-table
+//     --repo you/tide-table --to ../tide-table [--with ai,extension,ios]
 import { existsSync } from 'node:fs';
 import { chmod, readlink, stat, symlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -17,6 +17,44 @@ export type NewApp = {
   /** owner/name on GitHub. */
   repo: string;
   title: string;
+};
+
+type Part = {
+  /** Its folders and files. */
+  files: string[];
+  /** What names it in files that stay, taken out with it. */
+  mentions: Record<string, RegExp>;
+};
+
+/** What a new app gets only when asked for (`--with`). */
+export const parts: Record<string, Part> = {
+  ai: {
+    files: ['docs/agents/ai.md', 'packages/ai/'],
+    mentions: {
+      'biome.json': /,\n\s*"!\*\*\/packages\/ai"/,
+      'CLAUDE.md': /^- AI: .*\n/m,
+      'docs/agents/hosting.md': /^\| `OPENROUTER_API_KEY` .*\n/m,
+      'docs/agents/README.md': /^.*\(ai\.md\).*\n/m,
+    },
+  },
+  extension: {
+    files: ['apps/chrome-extension/'],
+    mentions: {
+      'CLAUDE.md': /, `chrome-extension`/,
+      'docs/agents/interfaces.md':
+        /^### The Chrome extension\n[\s\S]*?\n(?=## )/m,
+      'scripts/checks/list.ts': /^ *'\.\/apps\/chrome-extension',\n/m,
+    },
+  },
+  ios: {
+    files: ['apps/ios/'],
+    // scripts/checks/list.ts keeps its rules: they ask for nothing without it.
+    mentions: {
+      '.dockerignore': /^apps\/ios\n/m,
+      'CLAUDE.md': /, `ios`/,
+      'knip.ts': /^ *'apps\/ios',\n/m,
+    },
+  },
 };
 
 /** Why these answers can't be used, or nothing. */
@@ -73,13 +111,28 @@ export function renamed(file: string, text: string, app: NewApp): string {
     .replace(/(?:AI-Powered )?Startup [Tt]emplate/g, () => app.title);
 }
 
-export async function copy(from: string, to: string, app: NewApp) {
+export async function copy(
+  from: string,
+  to: string,
+  app: NewApp,
+  wanted: string[] = [],
+) {
+  const left = Object.entries(parts)
+    .filter(([name]) => !wanted.includes(name))
+    .map(([, part]) => part);
+  const leftOut = [...templateOnly, ...left.flatMap(({ files }) => files)];
   const listed =
     await Bun.$`git -C ${from} ls-files --cached --others --exclude-standard -z`.text();
   for (const file of listed.split('\0').filter(Boolean)) {
     const source = join(from, file);
     // A file deleted but not committed is still listed.
-    if (templateOnly.includes(file) || !existsSync(source)) continue;
+    if (!existsSync(source)) continue;
+    if (
+      leftOut.some(
+        (one) => file === one || (one.endsWith('/') && file.startsWith(one)),
+      )
+    )
+      continue;
     const target = join(to, file);
     const link = await readlink(source).catch(() => undefined);
     if (link !== undefined) {
@@ -87,11 +140,13 @@ export async function copy(from: string, to: string, app: NewApp) {
       continue;
     }
     const bytes = await Bun.file(source).bytes();
+    const text = () =>
+      left.reduce((text, { mentions }) => {
+        const mention = mentions[file];
+        return mention ? text.replace(mention, '') : text;
+      }, new TextDecoder().decode(bytes));
     const binary = bytes.includes(0);
-    await Bun.write(
-      target,
-      binary ? bytes : renamed(file, new TextDecoder().decode(bytes), app),
-    );
+    await Bun.write(target, binary ? bytes : renamed(file, text(), app));
     await chmod(target, (await stat(source)).mode & 0o777);
   }
 }
@@ -104,6 +159,7 @@ if (import.meta.main) {
       repo: { default: '', type: 'string' },
       title: { default: '', type: 'string' },
       to: { default: '', type: 'string' },
+      with: { default: '', type: 'string' },
     },
   });
   const app = {
@@ -112,7 +168,11 @@ if (import.meta.main) {
     repo: values.repo,
     title: values.title,
   };
+  const wanted = values.with.split(',').filter(Boolean);
   const wrong = problems(app);
+  const unknown = wanted.filter((name) => !Object.hasOwn(parts, name));
+  if (unknown.length > 0)
+    wrong.push(`--with: ${unknown} is none of ${Object.keys(parts)}.`);
   if (!values.to) wrong.push('--to: a new folder.');
   else if (existsSync(values.to)) wrong.push(`--to: ${values.to} exists.`);
   if (wrong.length > 0) {
@@ -120,9 +180,10 @@ if (import.meta.main) {
     process.exit(1);
   }
   const to = resolve(values.to);
-  await copy(join(import.meta.dir, '..'), to, app);
+  await copy(join(import.meta.dir, '..'), to, app, wanted);
   await Bun.$`git init --quiet --initial-branch main`.cwd(to);
-  await Bun.$`bun install --frozen-lockfile`.cwd(to).quiet();
+  // The lock file still names the parts left behind; versions stay as locked.
+  await Bun.$`bun install`.cwd(to).quiet();
   // A name of another length moves line breaks.
   await Bun.$`bunx biome check --write`.cwd(to).quiet();
   console.log(
