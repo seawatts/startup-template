@@ -1,0 +1,80 @@
+/**
+ * The crash symbols (dSYMs) of every uploaded {{APP}} build. They turn a crash
+ * report's addresses into function names, and only the ones made with a build
+ * fit it. App Store Connect may offer none back, even for an upload that
+ * included them, so an upload keeps them here first (scripts/ios-release.ts),
+ * and the Mac's cleanup leaves an upload's leftovers and an archive alone
+ * until they are (scripts/mac-cleanup.ts).
+ *
+ * To read a crash, unpack `<build>/dSYMs.zip` with `ditto -x -k`, then
+ * `atos -arch arm64 -o <the app's .dSYM> -l <load address> <address>`.
+ */
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+/** One folder per build number. Nothing clears it. */
+export const SYMBOLS_HOME = join(
+  homedir(),
+  'Library/Application Support/{{SLUG}}/symbols',
+);
+
+/** Whether symbols of a build are kept: a zip is there and not empty. */
+export function symbolsKept(build: string, home = SYMBOLS_HOME): boolean {
+  const folder = join(home, build);
+  return (
+    /^\d+$/.test(build) &&
+    existsSync(folder) &&
+    readdirSync(folder).some(
+      (name) =>
+        /^[^.].*\.zip$/.test(name) && statSync(join(folder, name)).size > 0,
+    )
+  );
+}
+
+function zipped(folder: string, to: string): boolean {
+  const zip = spawnSync('ditto', ['-c', '-k', '--keepParent', folder, to]);
+  return zip.status === 0 && spawnSync('unzip', ['-tq', to]).status === 0;
+}
+
+/**
+ * Keeps the dSYMs of an archive and returns the zip. It throws when there are
+ * none or they can't be written, so no build goes out without them. A second
+ * archive of the same build is kept beside the first: its symbols may differ,
+ * and only Apple knows which one it took.
+ */
+export function keepSymbols(
+  archive: string,
+  build: string,
+  home = SYMBOLS_HOME,
+  zip = zipped,
+): string {
+  const from = join(archive, 'dSYMs');
+  if (
+    !existsSync(from) ||
+    !readdirSync(from).some((name) => name.endsWith('.app.dSYM'))
+  )
+    throw new Error(`No crash symbols for the app in ${from}.`);
+  const folder = join(home, build);
+  mkdirSync(folder, { recursive: true });
+  let to = join(folder, 'dSYMs.zip');
+  for (let n = 2; existsSync(to); n++) to = join(folder, `dSYMs-${n}.zip`);
+  // Under another name until it is whole, or half a zip would count.
+  const making = join(folder, `.making-${process.pid}.zip`);
+  try {
+    if (!zip(from, making))
+      throw new Error(`The crash symbols of build ${build} could not be kept.`);
+    renameSync(making, to);
+  } finally {
+    rmSync(making, { force: true });
+  }
+  return to;
+}

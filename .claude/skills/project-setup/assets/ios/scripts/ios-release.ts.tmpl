@@ -20,7 +20,8 @@
  *
  * With that key an upload first asks Apple whether main's version still takes
  * builds (scripts/app-store-version.ts) and builds the next version when it
- * doesn't. An upload that fails leaves its reason in apps/ios/build/testflight-error.txt.
+ * doesn't. The build's crash symbols are kept before it goes out
+ * (scripts/symbols.ts). An upload that fails leaves its reason in apps/ios/build/testflight-error.txt.
  */
 
 import {
@@ -39,12 +40,15 @@ import {
   openVersion,
   storeVersions,
 } from './app-store-version';
+import { keepSymbols } from './symbols';
 
 export const IOS_DIR = 'apps/ios';
 export const SCHEME = '{{APP}}';
 export const PROJECT = '{{APP}}.xcodeproj';
 export const EXPORT_OPTIONS = 'release/export-options.plist';
 export const UPLOAD_OPTIONS = 'release/export-options-upload.plist';
+/** Where the archive goes, inside IOS_DIR. The next one replaces it. */
+export const ARCHIVE = 'build/{{APP}}.xcarchive';
 /** Why the last upload failed, for the TestFlight agent. */
 export const ERROR_FILE = join(IOS_DIR, 'build', 'testflight-error.txt');
 export const DEFAULT_TEAM = '{{APPLE_TEAM}}';
@@ -149,7 +153,6 @@ export function releaseCommands(options: ReleaseOptions): string[][] {
   if (!/^\d{1,18}$/.test(options.buildNumber)) {
     throw new Error(`Build number must be digits: ${options.buildNumber}`);
   }
-  const archivePath = 'build/{{APP}}.xcarchive';
   return [
     ['xcodegen', 'generate'],
     [
@@ -163,7 +166,7 @@ export function releaseCommands(options: ReleaseOptions): string[][] {
       '-destination',
       'generic/platform=iOS',
       '-archivePath',
-      archivePath,
+      ARCHIVE,
       '-allowProvisioningUpdates',
       ...authenticationArgs(options.authenticationKey),
       `DEVELOPMENT_TEAM=${options.team}`,
@@ -177,7 +180,7 @@ export function releaseCommands(options: ReleaseOptions): string[][] {
       'xcodebuild',
       '-exportArchive',
       '-archivePath',
-      archivePath,
+      ARCHIVE,
       '-exportOptionsPlist',
       options.upload ? UPLOAD_OPTIONS : EXPORT_OPTIONS,
       '-exportPath',
@@ -308,6 +311,18 @@ async function main(args: string[]) {
         }
         failed = code;
         break;
+      }
+      // The next archive replaces this one, and Apple may give none back.
+      if (upload && command.at(-1) === 'archive') {
+        try {
+          const kept = keepSymbols(join(IOS_DIR, ARCHIVE), buildNumber);
+          console.log(`Crash symbols kept: ${kept}`);
+        } catch (error) {
+          console.error(String(error));
+          writeFileSync(ERROR_FILE, `${String(error)}\n`);
+          failed = 1;
+          break;
+        }
       }
     }
   } finally {
