@@ -8,7 +8,7 @@ import { ensureRoles, type Job, roleUrl, urlVariable } from '../src/roles';
 // Prepares a local or CI PostgreSQL the way a hosted one is prepared, so
 // the app and its tests connect as the real roles:
 //
-//   bun db:local                         the local Supabase database
+//   bun db:local                         PostgreSQL on port 14322 (README.md)
 //   bun db:local --admin <url>           another server's admin URL
 //   bun db:local --database <name>       a new database on that server
 //

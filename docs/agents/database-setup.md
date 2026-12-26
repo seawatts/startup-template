@@ -8,10 +8,10 @@ Once per hosted database (each new project made from this template, each new env
 |---|---|---|
 | 1 | Put the database admin connection string in Infisical as `DATABASE_ADMIN_URL` | Browser: the provider's copy button to Infisical's secret field. Nothing else ever holds it |
 | 2 | Run the role bootstrap: `infisical run --env=<env> -- bun db:bootstrap --env <env>` | A Claude session, once step 1 is done. Try `--dry-run` first |
-| 3 | Enable the extensions the app needs with the admin role (none in the template as shipped) | A Claude session, with the Supabase connector or the admin URL |
+| 3 | Enable the extensions the app needs with the admin role (none in the template as shipped) | A Claude session, with the admin URL |
 | 4 | Run the migrations as the migrator: `infisical run --env=<env> -- bun db:migrate` | A Claude session |
-| 5 | Turn off the provider's public Data API, or expose no schema (Supabase: Project Settings, Data API) | Browser |
-| 6 | Add the database's CA certificate as `DATABASE_CA_CERT` (Supabase: Database settings, SSL, download certificate) | Browser. The certificate is public, the variable still lives in Infisical |
+| 5 | If the provider puts a public data API in front of the database, turn it off or expose no schema | Browser |
+| 6 | Add the database's CA certificate as `DATABASE_CA_CERT` (the provider's TLS settings) | Browser. The certificate is public, the variable still lives in Infisical |
 | 7 | Copy the role URLs and the CA from Infisical to the hosting platform's variables, then redeploy | Browser, or a session with the hosting connector |
 | 8 | Verify: `infisical run --env=<env> -- bun db:verify`, then `bun check:deploy <url>` | A Claude session |
 

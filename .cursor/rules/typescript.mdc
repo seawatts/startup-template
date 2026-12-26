@@ -58,9 +58,9 @@ Key Conventions
 - Use date-fns for date formatting.
 - Use 'nuqs' for URL search parameter state management.
 - Use 'plasmo' for chrome extension development.
-- Use 'supabase' for database.
+- Use Postgres through Drizzle for the database.
 - Use 'ai' for ai sdk.
-- For any database queries, use the supabase client from packages/db/src/schema.ts imported as @seawatts/db/schema and @seawatts/db/client.
+- For any database queries, use the Drizzle client from @seawatts/db/client and import each table from its own file, such as @seawatts/db/schema/users.
 - Use 'zsa' for server actions.
 - Use oRPC only when server actions are not available, such as in the ./apps/chrome-extension package. The oRPC API is defined in the packages/api folder.
 - Use <Icons.Spinner/> (import @seawatts/ui/custom/icons) for loading icons.

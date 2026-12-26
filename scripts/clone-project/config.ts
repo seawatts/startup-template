@@ -1,4 +1,4 @@
-import type { InfisicalConfig, TomlConfig } from './types';
+import type { InfisicalConfig } from './types';
 
 // ============================================================================
 // Infisical Config
@@ -24,46 +24,6 @@ export async function updateInfisicalConfig(
   config.workspaceId = workspaceId;
 
   await Bun.write('.infisical.json', `${JSON.stringify(config, null, 2)}\n`);
-}
-
-// ============================================================================
-// Supabase Config
-// ============================================================================
-
-const SUPABASE_CONFIG_PATH = 'packages/db/supabase/config.toml';
-
-export async function readSupabaseConfig(): Promise<TomlConfig> {
-  const file = Bun.file(SUPABASE_CONFIG_PATH);
-
-  if (!(await file.exists())) {
-    throw new Error(`Supabase config not found at ${SUPABASE_CONFIG_PATH}`);
-  }
-
-  const content = await file.text();
-  return Bun.TOML.parse(content) as TomlConfig;
-}
-
-/**
- * Update the project_id in supabase/config.toml
- */
-export async function updateSupabaseProjectId(
-  projectName: string,
-): Promise<void> {
-  const file = Bun.file(SUPABASE_CONFIG_PATH);
-
-  if (!(await file.exists())) {
-    throw new Error(`Supabase config not found at ${SUPABASE_CONFIG_PATH}`);
-  }
-
-  let content = await file.text();
-
-  // Replace the project_id line
-  content = content.replace(
-    /^project_id\s*=\s*"[^"]*"/m,
-    `project_id = "${projectName}"`,
-  );
-
-  await Bun.write(SUPABASE_CONFIG_PATH, content);
 }
 
 // ============================================================================
@@ -183,10 +143,9 @@ export async function updateDrizzleSchema(projectName: string): Promise<void> {
 }
 
 /**
- * Update Supabase config, Drizzle schema, and Drizzle config with the project name
+ * Update Drizzle schema and Drizzle config with the project name
  */
 export async function updateProjectConfigs(projectName: string): Promise<void> {
-  await updateSupabaseProjectId(projectName);
   await updateDrizzleSchema(projectName);
   await updateDrizzleConfig(projectName);
 }

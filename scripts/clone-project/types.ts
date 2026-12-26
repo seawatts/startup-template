@@ -25,30 +25,6 @@ export interface Secret {
   type?: string;
 }
 
-// Supabase types
-export interface SupabaseApiKey {
-  name: string;
-  api_key: string;
-}
-
-export interface SupabaseProject {
-  id: string;
-  name: string;
-  region: string;
-  organization_id: string;
-}
-
-export interface SupabaseOrg {
-  id: string;
-  name: string;
-}
-
-export interface TomlConfig {
-  api: { port: number };
-  db: { port: number };
-  [key: string]: unknown;
-}
-
 // PostHog types
 export interface PostHogOrg {
   id: string;
@@ -94,7 +70,7 @@ export type Environment = (typeof ENVIRONMENTS)[number];
 // Sync Service Types
 // ============================================================================
 
-export const SYNC_SERVICES = ['supabase', 'posthog', 'vercel'] as const;
+export const SYNC_SERVICES = ['posthog', 'vercel'] as const;
 export type SyncService = (typeof SYNC_SERVICES)[number];
 
 /** Service metadata for display */
@@ -103,7 +79,6 @@ export const SERVICE_INFO: Record<
   { label: string; hint: string }
 > = {
   posthog: { hint: 'Product analytics', label: 'PostHog' },
-  supabase: { hint: 'Database & authentication', label: 'Supabase' },
   vercel: { hint: 'Deployment & hosting', label: 'Vercel' },
 };
 
@@ -114,16 +89,6 @@ export const SERVICE_AUTO_SECRETS: Record<SyncService, string[]> = {
     'NEXT_PUBLIC_POSTHOG_KEY',
     'POSTHOG_HOST',
     'NEXT_PUBLIC_POSTHOG_HOST',
-  ],
-  supabase: [
-    'SUPABASE_PROJECT_ID',
-    'SUPABASE_URL',
-    'NEXT_PUBLIC_SUPABASE_URL',
-    'SUPABASE_ANON_KEY',
-    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
-    'SUPABASE_SERVICE_ROLE_KEY',
-    'POSTGRES_URL',
-    'POSTGRES_DATABASE',
   ],
   vercel: [],
 };
@@ -137,13 +102,6 @@ export const SERVICE_MANUAL_SECRETS: Record<
     {
       hint: 'Create at https://us.posthog.com/settings/user-api-keys',
       key: 'POSTHOG_PERSONAL_API_KEY',
-      secret: true,
-    },
-  ],
-  supabase: [
-    {
-      hint: 'Database password (used when project was created)',
-      key: 'POSTGRES_PASSWORD',
       secret: true,
     },
   ],
@@ -165,7 +123,6 @@ export const SERVICE_MANUAL_SECRETS: Record<
 /** All variables for a service (auto + manual) */
 export const SERVICE_ALL_SECRETS: Record<SyncService, string[]> = {
   posthog: [...SERVICE_AUTO_SECRETS.posthog, 'POSTHOG_PERSONAL_API_KEY'],
-  supabase: [...SERVICE_AUTO_SECRETS.supabase, 'POSTGRES_PASSWORD'],
   vercel: ['VERCEL_TOKEN', 'TURBO_TEAM', 'TURBO_TOKEN'],
 };
 
@@ -182,6 +139,7 @@ export interface FetchedSecrets {
 export interface SecretInfo {
   key: string;
   value: string;
-  service: SyncService;
+  /** Where the value comes from, as shown in the list */
+  service: SyncService | 'existing';
   hasValue: boolean;
 }

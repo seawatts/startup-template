@@ -10,8 +10,8 @@ This is the main web application for the SeaWatts startup template, built with N
 - **Tailwind CSS** for styling
 - **shadcn/ui** components
 - **oRPC** for type-safe APIs
-- **Clerk** for authentication
-- **Supabase** for database
+- **Better Auth** for authentication
+- **Postgres** through Drizzle for the database
 - **PostHog** for analytics
 
 ## Development

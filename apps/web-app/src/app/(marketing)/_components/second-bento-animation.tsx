@@ -20,7 +20,6 @@ export function SecondBentoAnimation() {
             speed={1}
           >
             <Icons.boat />
-            <Icons.supabase />
             <Icons.figma />
           </OrbitingCircles>
 

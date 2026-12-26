@@ -20,7 +20,7 @@ export function connectDatabase(url: string) {
     connect_timeout: 5,
     idle_timeout: idleTimeout(),
     max: poolMax(),
-    // Behind a transaction pooler (Supabase's port 6543) queries pipelined
+    // Behind a transaction pooler queries pipelined
     // outside a transaction hang or get another query's rows, so the shared
     // pool sends one at a time. A connection leased by `begin` still
     // pipelines, which is what makes `Promise.all` in a transaction fast.

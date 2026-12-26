@@ -181,7 +181,7 @@ export async function missingRoles(admin: Sql): Promise<Job[]> {
 
 /**
  * A role's URL made from another URL to the same database. A pooler that
- * names the project in the user (`postgres.abcd` on Supabase) keeps that
+ * names the project in the user (`postgres.abcd`) keeps that
  * suffix.
  */
 export function roleUrl(baseUrl: string, job: Job, password: string) {

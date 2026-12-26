@@ -2,7 +2,7 @@
 /**
  * Clone Project Script
  *
- * Creates new Infisical, Supabase, PostHog, and Vercel projects, then clones all
+ * Creates new Infisical, PostHog, and Vercel projects, then clones all
  * Infisical secrets from an existing project to a new one.
  *
  * Usage:
@@ -11,10 +11,13 @@
 
 import { parseArgs } from 'node:util';
 
-import { buildLocalDevOverrides, buildSupabaseCredentials } from './builders';
+import {
+  buildLocalDevOverrides,
+  buildProjectSecrets,
+  isDatabaseSecret,
+} from './builders';
 import {
   readInfisicalConfig,
-  readSupabaseConfig,
   sanitizeSchemaName,
   updateInfisicalConfig,
   updateProjectConfigs,
@@ -47,19 +50,12 @@ import {
   getPostHogApiUrl,
   getPostHogHost,
 } from './posthog';
-import {
-  createSupabaseProject,
-  getOrSelectSupabaseOrg,
-  getSupabaseApiKeys,
-  waitForProjectReady,
-} from './supabase';
 import { promptForSecretSelection } from './sync';
 import {
   ENVIRONMENTS,
   type Environment,
   type PostHogRegion,
   type SecretInfo,
-  type SupabaseApiKey,
 } from './types';
 import {
   generateSecurePassword,
@@ -78,19 +74,11 @@ import {
 // Types
 // ============================================================================
 
-const ALL_SERVICES = [
-  'infisical',
-  'supabase',
-  'posthog',
-  'vercel',
-  'github',
-] as const;
+const ALL_SERVICES = ['infisical', 'posthog', 'vercel', 'github'] as const;
 type Service = (typeof ALL_SERVICES)[number];
 
 interface CliOptions {
   projectName?: string;
-  supabaseRegion: string;
-  supabaseOrgId?: string;
   infisicalOrgId?: string;
   posthogOrgId?: string;
   posthogOrgName?: string;
@@ -114,12 +102,9 @@ interface SetupResult {
 
 interface CreatedResources {
   infisicalProjectId?: string;
-  supabaseProjectRef?: string;
-  supabaseApiKeys: SupabaseApiKey[];
   posthogApiKey?: string;
   vercelProjectId?: string;
   vercelTeamId?: string;
-  dbPassword: string;
   betterAuthSecret: string;
 }
 
@@ -130,7 +115,7 @@ interface CreatedResources {
 const HELP_TEXT = `
 Clone Project Script
 
-Creates new Infisical, Supabase, PostHog, and Vercel projects and clones secrets.
+Creates new Infisical, PostHog, and Vercel projects and clones secrets.
 
 If run from outside a git repository:
   - Creates a new GitHub repo from seawatts/startup-template
@@ -151,10 +136,8 @@ Usage:
 Options:
   --project-name <name>       Name for all new projects (will prompt if not provided)
   --services <list>           Comma-separated list of services to create
-                              Available: infisical,supabase,posthog,vercel,github
-  --supabase-region <region>  Supabase region (default: us-west-1)
+                              Available: infisical,posthog,vercel,github
   --infisical-org-id <id>     Use specific Infisical org
-  --supabase-org-id <id>      Use existing Supabase org
   --posthog-org-id <id>       Use existing PostHog org
   --posthog-org-name <name>   Name for new PostHog org
   --posthog-region <us|eu>    PostHog region (default: us)
@@ -179,8 +162,6 @@ function parseCliOptions(): CliOptions {
       'posthog-region': { type: 'string' },
       'project-name': { type: 'string' },
       services: { type: 'string' },
-      'supabase-org-id': { type: 'string' },
-      'supabase-region': { default: 'us-west-1', type: 'string' },
       verbose: { default: false, short: 'v', type: 'boolean' },
       'vercel-team-id': { type: 'string' },
       'vercel-team-slug': { type: 'string' },
@@ -207,8 +188,6 @@ function parseCliOptions(): CliOptions {
     posthogRegion,
     projectName: values['project-name'],
     services: values.services,
-    supabaseOrgId: values['supabase-org-id'],
-    supabaseRegion: values['supabase-region'] as string,
     verbose: values.verbose ?? false,
     vercelTeamId: values['vercel-team-id'],
     vercelTeamSlug: values['vercel-team-slug'],
@@ -269,11 +248,6 @@ async function promptForServices(
         hint: 'Secret management & environment variables',
         label: 'Infisical',
         value: 'infisical',
-      },
-      {
-        hint: 'Database & authentication',
-        label: 'Supabase',
-        value: 'supabase',
       },
       { hint: 'Product analytics', label: 'PostHog', value: 'posthog' },
       { hint: 'Deployment & hosting', label: 'Vercel', value: 'vercel' },
@@ -496,55 +470,6 @@ async function createInfisicalResources(
   );
 }
 
-async function createSupabaseResources(
-  projectName: string,
-  dbPassword: string,
-  options: CliOptions,
-): Promise<{ projectRef: string; apiKeys: SupabaseApiKey[] }> {
-  const supabaseOrg = await getOrSelectSupabaseOrg(
-    options.supabaseOrgId,
-    projectName,
-    options.noInteractive,
-    options.dryRun,
-  );
-
-  if (options.dryRun) {
-    p.log.info(`Would create Supabase project: ${projectName}`);
-    p.log.info(`  Region: ${options.supabaseRegion}`);
-    return {
-      apiKeys: [
-        { api_key: 'dry-run-anon-key', name: 'anon' },
-        { api_key: 'dry-run-service-role-key', name: 'service_role' },
-      ],
-      projectRef: 'dry-run-project-ref',
-    };
-  }
-
-  const project = await withSpinner(
-    'Creating Supabase project...',
-    async (update) => {
-      const proj = await createSupabaseProject(
-        projectName,
-        supabaseOrg.id,
-        dbPassword,
-        options.supabaseRegion,
-      );
-      update('Waiting for Supabase project to be ready...');
-      await waitForProjectReady(proj.id);
-      return proj;
-    },
-    `Created Supabase project: ${projectName}`,
-  );
-
-  const apiKeys = await withSpinner(
-    'Fetching Supabase API keys...',
-    () => getSupabaseApiKeys(project.id),
-    'Retrieved Supabase API keys',
-  );
-
-  return { apiKeys, projectRef: project.id };
-}
-
 async function createPostHogResources(
   projectName: string,
   apiKey: string,
@@ -621,39 +546,13 @@ async function cloneSecrets(
   resources: CreatedResources,
   options: CliOptions,
 ): Promise<void> {
-  // Read Supabase config for local ports
-  let apiPort = 54321;
-  let dbPort = 54322;
-  try {
-    const supabaseConfig = await readSupabaseConfig();
-    apiPort = supabaseConfig.api.port;
-    dbPort = supabaseConfig.db.port;
-  } catch {
-    // Use defaults
-  }
-
   const posthogHost = getPostHogHost(options.posthogRegion);
 
-  // Build overrides
-  const localDevOverrides = buildLocalDevOverrides(
-    apiPort,
-    dbPort,
+  const projectSecrets = buildProjectSecrets(
     resources.betterAuthSecret,
     resources.posthogApiKey || '',
     posthogHost,
   );
-
-  const supabaseCreds = resources.supabaseProjectRef
-    ? buildSupabaseCredentials(
-        resources.supabaseProjectRef,
-        options.supabaseRegion,
-        resources.dbPassword,
-        resources.supabaseApiKeys,
-        resources.betterAuthSecret,
-        resources.posthogApiKey || '',
-        posthogHost,
-      )
-    : {};
 
   // Export secrets from source project
   const secretsByEnv: Record<Environment, Record<string, string>> = {
@@ -667,17 +566,18 @@ async function cloneSecrets(
     async () => {
       for (const env of ENVIRONMENTS) {
         const secrets = await exportInfisicalSecrets(sourceProjectId, env);
-        secretsByEnv[env] = Object.fromEntries(
-          secrets.map((s) => [s.key, s.value]),
-        );
+        // The new app gets its own database: copying the source's address
+        // would point it at another app's data.
+        secretsByEnv[env] = {
+          ...Object.fromEntries(
+            secrets
+              .filter((s) => !isDatabaseSecret(s.key))
+              .map((s) => [s.key, s.value]),
+          ),
+          ...projectSecrets,
+        };
       }
-
-      // Apply overrides
-      Object.assign(secretsByEnv.dev, localDevOverrides);
-      if (resources.supabaseProjectRef) {
-        Object.assign(secretsByEnv.staging, supabaseCreds);
-        Object.assign(secretsByEnv.prod, supabaseCreds);
-      }
+      Object.assign(secretsByEnv.dev, buildLocalDevOverrides());
     },
     'Fetched secrets from source project',
   );
@@ -694,7 +594,7 @@ async function cloneSecrets(
         allSecrets.push({
           hasValue: !!value,
           key,
-          service: 'supabase', // Generic - these are from Infisical
+          service: 'existing',
           value,
         });
       }
@@ -755,12 +655,9 @@ async function cloneSecrets(
     p.log.success('Updated .infisical.json');
   }
 
-  // Update supabase config.toml, drizzle schema, and drizzle config with project name
+  // Update drizzle schema and drizzle config with project name
   const dbSchemaName = sanitizeSchemaName(projectName);
   if (options.dryRun) {
-    p.log.info(
-      `Would update supabase config.toml project_id to: ${projectName}`,
-    );
     p.log.info(
       `Would update drizzle schema to use PostgreSQL schema: ${dbSchemaName}`,
     );
@@ -769,7 +666,6 @@ async function cloneSecrets(
     );
   } else {
     await updateProjectConfigs(projectName);
-    p.log.success(`Updated supabase config.toml (project_id: ${projectName})`);
     p.log.success(
       `Updated drizzle schema (PostgreSQL schema: ${dbSchemaName})`,
     );
@@ -865,11 +761,6 @@ function showSummary(
         `🔐 Infisical\n   https://app.infisical.com/project/${resources.infisicalProjectId}/secrets/overview`,
       );
     }
-    if (shouldCreate('supabase') && resources.supabaseProjectRef) {
-      projectLinks.push(
-        `🗄️  Supabase\n   https://supabase.com/dashboard/project/${resources.supabaseProjectRef}`,
-      );
-    }
     if (shouldCreate('posthog')) {
       projectLinks.push(
         `📊 PostHog\n   ${getPostHogApiUrl(options.posthogRegion)}/project/`,
@@ -890,7 +781,6 @@ function showSummary(
   // Credentials note
   if (shouldCreate('infisical')) {
     const credentials: string[] = [];
-    if (shouldCreate('supabase')) credentials.push('• POSTGRES_PASSWORD');
     credentials.push('• BETTER_AUTH_SECRET');
     if (shouldCreate('posthog')) {
       credentials.push('• POSTHOG_KEY / NEXT_PUBLIC_POSTHOG_KEY');
@@ -963,19 +853,11 @@ async function main() {
     }
 
     // Generate credentials
-    const dbPassword = shouldCreate('supabase')
-      ? generateSecurePassword(32)
-      : '';
     const betterAuthSecret = generateSecurePassword(64);
-    if (shouldCreate('supabase')) {
-      p.log.success('Generated secure credentials');
-    }
 
     // Initialize resources
     const resources: CreatedResources = {
       betterAuthSecret,
-      dbPassword,
-      supabaseApiKeys: [],
     };
 
     // Create Infisical project
@@ -986,19 +868,6 @@ async function main() {
       setup.infisicalOrgId = infisical.orgId;
     } else {
       p.log.step('Skipping Infisical');
-    }
-
-    // Create Supabase project
-    if (shouldCreate('supabase')) {
-      const supabase = await createSupabaseResources(
-        projectName,
-        dbPassword,
-        options,
-      );
-      resources.supabaseProjectRef = supabase.projectRef;
-      resources.supabaseApiKeys = supabase.apiKeys;
-    } else {
-      p.log.step('Skipping Supabase');
     }
 
     // Create PostHog project

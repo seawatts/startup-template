@@ -19,12 +19,8 @@ The integration tests cover:
 
 1. **Local Development Setup**:
    ```bash
-   # Start local Supabase instance
-   cd packages/db
-   bun run supabase:start
-
-   # Run database migrations
-   bun run db:migrate
+   # Make the roles and migrate a PostgreSQL on this machine
+   bun db:local
    ```
 
 2. **Install Dependencies**:
@@ -57,12 +53,9 @@ bun test:watch
 
 The tests support the following environment variables:
 
-- `USE_LOCAL_DB=true` - Use local Supabase instance instead of test containers
+- `USE_LOCAL_DB=true` - Use the local database instead of test containers
 - `CI=true` - Run in CI mode with appropriate reporters
 - `DATABASE_URL` - Override default database URL
-- `NEXT_PUBLIC_SUPABASE_URL` - Override default Supabase URL
-- `SUPABASE_ANON_KEY` - Override default Supabase anon key
-- `SUPABASE_SERVICE_ROLE_KEY` - Override default Supabase service role key
 
 ### Test Containers
 
@@ -128,9 +121,6 @@ jobs:
           CI: true
           USE_LOCAL_DB: true
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test
-          NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
