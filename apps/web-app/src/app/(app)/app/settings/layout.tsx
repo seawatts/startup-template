@@ -17,11 +17,6 @@ const settingsTabs = [
     needsPayments: true,
     value: 'billing',
   },
-  // {
-  //   href: '/app/settings/referrals',
-  //   label: 'Referrals',
-  //   value: 'referrals',
-  // },
 ];
 
 export default function SettingsLayout({

@@ -35,3 +35,32 @@ test('Internal does not exist for someone who is not an operator', async ({
   expect(read.status()).toBe(404);
   expect(person.userId).toContain('user_e2e_');
 });
+
+for (const from of ['/', '/app/dashboard'])
+  test(`no link on ${from} leads nowhere`, async ({ page }, { project }) => {
+    await page.goto(from);
+    await expect(page.locator('main, body').first()).toBeVisible();
+    if (from !== '/')
+      await expect(
+        page.getByText('API Key', { exact: true }).first(),
+      ).toBeVisible();
+    // On a phone the app's menu is closed at first.
+    if (from !== '/' && project.name === 'phone')
+      await page
+        .getByRole('button', { name: 'Toggle Sidebar' })
+        .first()
+        .click();
+    await expect(page.locator('a[href^="/"]').first()).toBeVisible();
+    const links = await page
+      .locator('a[href^="/"]')
+      .evaluateAll((all) => [
+        ...new Set(all.map((link) => link.getAttribute('href') ?? '')),
+      ]);
+    expect(links.length).toBeGreaterThan(0);
+    const dead: string[] = [];
+    for (const link of links) {
+      const answer = await page.request.get(link);
+      if (answer.status() >= 400) dead.push(`${answer.status()} ${link}`);
+    }
+    expect(dead).toEqual([]);
+  });
