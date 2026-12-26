@@ -1,14 +1,13 @@
-// Server exceptions can't flood PostHog error tracking, which has no spending
-// limit of its own. In Shuffl, a database overload sent 87,000 exceptions in
-// a day (a normal day sends tens), most of the month's 100,000 free ones.
+// Server errors can't flood the receiver. In another app a database overload
+// sent 87,000 in a day, where tens were normal.
 //
-// Each server keeps a budget per error group (the `$exception_fingerprint`:
+// Each server keeps a budget per error group (the `error.fingerprint`:
 // service, area, type and code). The first `fullPerHour` of a group in a
 // clock hour are sent as they are; past that one of every `overflowEvery`.
 // Once a server has sent `dailyCeiling` exceptions in a UTC day, across all
 // groups, each group sends its first of the day and then 1 in
-// `afterCeilingEvery` at random. So every group still reaches PostHog (a new
-// one shows at once and still fires "New error group"), and a flood costs a
+// `afterCeilingEvery` at random. So every group still arrives (a new
+// one shows at once), and a flood costs a
 // few hundred events per server. Groups that change every time can't slip
 // past: after `hardCeiling` sent in a day a server keeps 1 in
 // `afterCeilingEvery` whatever the group, and only the first `maxGroups`
@@ -19,8 +18,8 @@
 // last one sent), so the weight is exact; past it, it is a sampling rate.
 //
 // Per process, in memory, like the event budget: errors come thickest when
-// the database is the thing failing. PostHog's project and per-issue rate
-// limits are the hard cap across servers.
+// the database is the thing failing. The receiver's own limit is the hard cap
+// across servers.
 
 export const exceptionBudget = {
   afterCeilingEvery: 1_000,

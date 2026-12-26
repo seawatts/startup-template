@@ -19,7 +19,7 @@ import { Layout } from './app/layout';
 import { parseArgs } from './lib/cli/args';
 import { setupDebug } from './lib/cli/debug';
 import { setupProcessHandlers } from './lib/cli/process';
-import { capture, captureException, shutdown } from './lib/posthog';
+import { eventsSent, sendEvent, sendFailure } from './lib/events';
 import { useCliStore } from './stores/cli-store';
 
 const log = debug('seawatts:cli');
@@ -29,15 +29,7 @@ async function main() {
     const args = await parseArgs();
     await setupDebug({ isDebugEnabled: args.verbose });
     useCliStore.setState(args);
-
-    capture({
-      event: 'cli_loaded',
-      properties: {
-        command: args.command,
-        debug: args.verbose,
-        version: args.version,
-      },
-    });
+    sendEvent('cli_started', { command: args.command, version: args.version });
 
     setupProcessHandlers();
 
@@ -58,13 +50,13 @@ async function main() {
   } catch (error) {
     log('Global error:', error);
     try {
-      captureException(error as Error);
+      sendFailure(error);
     } catch (error) {
-      log('Error capturing exception:', error);
+      log('Error reporting the failure:', error);
     }
   } finally {
     log('Cleanup in finally...');
-    await shutdown();
+    await eventsSent();
     setTimeout(() => {
       process.exit(1);
     }, 0);

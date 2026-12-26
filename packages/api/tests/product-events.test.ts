@@ -77,10 +77,10 @@ test('a save records its event with ids and the surface; a read records nothing'
   }
   expect(sent).toEqual([
     {
-      distinctId: 'user_1',
       event: 'api_key_created',
-      groups: { organization: 'org_1' },
+      organizationId: 'org_1',
       properties: { has_expiry: false, surface: 'web' },
+      userId: 'user_1',
     },
   ]);
 });
@@ -119,7 +119,6 @@ test('every procedure call records one timing event, failed calls too', async ()
     .sort((a, b) => String(a.path).localeCompare(String(b.path)));
   expect(timings).toEqual([
     {
-      $process_person_profile: false,
       ms: 'number',
       ok: true,
       path: 'apiKeys.all',
@@ -129,7 +128,6 @@ test('every procedure call records one timing event, failed calls too', async ()
       waited_ms: 0,
     },
     {
-      $process_person_profile: false,
       ms: 'number',
       ok: false,
       path: 'apiKeys.broken',

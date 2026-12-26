@@ -8,7 +8,7 @@ import { createStore } from 'zustand';
 import { env } from '../env';
 import { handleAuthError } from '../lib/auth/errors';
 import { AuthServer } from '../lib/auth/server';
-import { capture } from '../lib/posthog';
+import { sendEvent } from '../lib/events';
 import { FileStorage } from '../lib/storage/file-storage';
 import { SecureStorage } from '../lib/storage/secure-storage';
 import type { StorageInterface } from '../lib/storage/storage-interface';
@@ -103,15 +103,7 @@ const store = createStore<AuthStore>()((set, get) => ({
       });
 
       log('Authentication completed successfully');
-      capture({
-        distinctId: user.id,
-        event: 'user_authenticated',
-        properties: {
-          email: user.email,
-          orgId,
-          userId: user.id,
-        },
-      });
+      sendEvent('cli_signed_in');
 
       return {
         authToken,
@@ -141,15 +133,7 @@ const store = createStore<AuthStore>()((set, get) => ({
         currentState.user.id,
         currentState.orgId,
       );
-      capture({
-        event: 'user_logged_out',
-        properties: {
-          email: currentState.user?.email,
-          orgId: currentState.orgId,
-          sessionId: currentState.sessionId,
-          userId: currentState.user?.id,
-        },
-      });
+      sendEvent('cli_signed_out');
     }
 
     log('Resetting auth state: sessionId=%s', currentState.sessionId);
@@ -176,9 +160,6 @@ const store = createStore<AuthStore>()((set, get) => ({
       secureStorage: currentState.secureStorage, // Preserve storage instance
       sessionId: createId({ prefix: 'session' }), // Generate new session ID on reset
     });
-    capture({
-      event: 'auth_state_reset',
-    });
   },
 
   setAuthUrl: (authUrl: string | null) => {
@@ -188,24 +169,11 @@ const store = createStore<AuthStore>()((set, get) => ({
     if (authUrl) {
       clipboard.writeSync(authUrl);
     }
-
-    capture({
-      event: 'auth_state_updated',
-      properties: {
-        hasAuthUrl: !!authUrl,
-      },
-    });
   },
 
   setSigningIn: (isSigningIn: boolean) => {
     log('Setting signing in state:', isSigningIn);
     set({ isSigningIn });
-    capture({
-      event: 'auth_state_updated',
-      properties: {
-        isSigningIn,
-      },
-    });
   },
 
   signIn: async () => {
@@ -236,12 +204,6 @@ const store = createStore<AuthStore>()((set, get) => ({
       // Store the auth URL
       state.setAuthUrl(authUrl.toString());
       log('Starting authentication flow with URL:', authUrl.toString());
-      capture({
-        event: 'auth_flow_started',
-        properties: {
-          clientPort: port,
-        },
-      });
 
       // Start local server to handle callback
       const authPromise = authServer.start({
@@ -252,12 +214,6 @@ const store = createStore<AuthStore>()((set, get) => ({
       // Wait for authentication response
       const result = await authPromise;
       log('Received authentication result');
-      capture({
-        event: 'auth_callback_received',
-        properties: {
-          hasCode: !!result.code,
-        },
-      });
 
       const exchangedAuthCode = await get().exchangeAuthCode(result.code);
 
@@ -321,16 +277,6 @@ const store = createStore<AuthStore>()((set, get) => ({
 
       const token = await apiClient.auth.verifySessionToken({
         sessionId,
-      });
-
-      capture({
-        event: 'session_validated',
-        properties: {
-          email: token.user.email,
-          orgId: token.orgId,
-          sessionId: get().sessionId,
-          userId: token.user.id,
-        },
       });
 
       set({

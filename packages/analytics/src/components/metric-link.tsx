@@ -2,13 +2,13 @@
 
 import type { LinkProps } from 'next/link';
 import NextLink from 'next/link';
-import posthog from 'posthog-js';
+import { captureBrowserEvent } from '../browser-event';
 
 export interface MetricLinkProps extends LinkProps {
-  /** The metric name to track in PostHog */
+  /** Which control this is, a fixed name: `usage_card_upgrade_clicked`. */
   metric: string;
-  /** Optional properties to include with the metric */
-  properties?: Record<string, unknown>;
+  /** Where on the page it is, a fixed name. */
+  location?: string;
   /** Optional children to render */
   children: React.ReactNode;
   /** Optional className for styling */
@@ -16,20 +16,19 @@ export interface MetricLinkProps extends LinkProps {
 }
 
 /**
- * A Link component that automatically tracks metrics in PostHog when clicked.
+ * A Link component that automatically records an event when clicked.
  * Extends Next.js Link with analytics capabilities.
  */
 export const MetricLink = ({
   metric,
-  properties = {},
+  location,
   children,
   className,
   ref,
   ...linkProps
 }: MetricLinkProps & { ref?: React.Ref<HTMLAnchorElement> }) => {
   const handleClick = () => {
-    // Track the metric in PostHog
-    posthog.capture(metric, properties);
+    captureBrowserEvent('control_clicked', { control: metric, location });
   };
 
   return (

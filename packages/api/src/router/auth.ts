@@ -1,3 +1,5 @@
+// node:crypto: this runs in deployed functions, which stay free of Bun.*
+import { createHmac } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
 import { signInMethods } from '@seawatts/auth/sign-in-source';
 import { authDb } from '@seawatts/db/auth-client';
@@ -49,6 +51,22 @@ export const authRouter = {
       return { authCode, isNew: true };
     });
   }),
+
+  // Whether the host collects events from browsers, and who is asking, signed
+  // so that a page can't send events in someone else's name.
+  eventsPerson: publicProcedure
+    .route({ method: 'GET' })
+    .handler(({ context: ctx }) => {
+      const key = process.env.EVENTS_KEY;
+      const userId = ctx.auth.userId;
+      return {
+        collected: Boolean(key),
+        person:
+          key && userId
+            ? `${userId}.${createHmac('sha256', key).update(userId).digest('hex')}`
+            : null,
+      };
+    }),
 
   exchangeAuthCode: publicProcedure
     .input(

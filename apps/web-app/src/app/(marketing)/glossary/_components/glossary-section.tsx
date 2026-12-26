@@ -463,12 +463,8 @@ export function GlossarySection() {
             <MetricButton
               asChild
               className="rounded-full"
+              location="glossary_section"
               metric="glossary_view_documentation_clicked"
-              properties={{
-                destination: 'https://docs.seawatts.sh',
-                location: 'glossary_section',
-                source: 'marketing_site',
-              }}
               size="lg"
             >
               <a
@@ -642,12 +638,8 @@ export function GlossarySection() {
           <MetricButton
             asChild
             className="rounded-full"
+            location="glossary_section"
             metric="glossary_get_started_clicked"
-            properties={{
-              destination: '/app/onboarding',
-              location: 'glossary_section',
-              source: 'marketing_site',
-            }}
           >
             <a href="/app/onboarding">Get Started with Seawatts</a>
           </MetricButton>

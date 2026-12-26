@@ -25,7 +25,7 @@ function provider() {
   return openRouter;
 }
 
-/** A model that records one `$ai_generation` event per call. Tests pass
+/** A model that records one `ai_call` event per call. Tests pass
  * `base` (a mock model) instead of calling OpenRouter. */
 export function model(
   context: GenerationContext,

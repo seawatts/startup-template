@@ -2,7 +2,7 @@
 /**
  * Sync Secrets Script
  *
- * Syncs environment variables from various services (PostHog, Vercel)
+ * Syncs environment variables from Vercel
  * to a selected Infisical project. Allows selecting specific source projects
  * from each service.
  *
@@ -20,7 +20,6 @@ import {
 } from './clone-project/infisical';
 import { showSyncSummary, syncSecretsToInfisical } from './clone-project/sync';
 import {
-  type PostHogRegion,
   SERVICE_INFO,
   SYNC_SERVICES,
   type SyncService,
@@ -34,7 +33,7 @@ import { p, setVerbose, withSpinner } from './clone-project/utils';
 const HELP_TEXT = `
 Sync Secrets Script
 
-Syncs environment variables from PostHog and Vercel to Infisical.
+Syncs environment variables from Vercel to Infisical.
 For each service, you can select which project to sync FROM.
 
 Usage:
@@ -42,9 +41,7 @@ Usage:
 
 Options:
   --services <list>           Comma-separated list of services to sync
-                              Available: posthog,vercel
-  --posthog-api-key <key>     PostHog personal API key (required for PostHog)
-  --posthog-region <us|eu>    PostHog region (default: us)
+                              Available: vercel
   --infisical-org-id <id>     Use specific Infisical org (not needed with machine identity)
   --infisical-project-id <id> Use specific Infisical project (required with machine identity)
   --dry-run                   Preview changes without applying
@@ -62,17 +59,12 @@ Examples:
   # Sync only Vercel
   bun scripts/sync-secrets.ts --services vercel
 
-  # Sync PostHog with API key
-  bun scripts/sync-secrets.ts --services posthog --posthog-api-key phx_xxx
-
   # With machine identity token
   INFISICAL_TOKEN=xxx bun scripts/sync-secrets.ts --infisical-project-id <project-id> --services vercel
 `;
 
 interface CliOptions {
   services?: string;
-  posthogApiKey?: string;
-  posthogRegion: PostHogRegion;
   infisicalOrgId?: string;
   infisicalProjectId?: string;
   dryRun: boolean;
@@ -89,8 +81,6 @@ function parseCliOptions(): CliOptions {
       'infisical-org-id': { type: 'string' },
       'infisical-project-id': { type: 'string' },
       'no-interactive': { default: false, type: 'boolean' },
-      'posthog-api-key': { type: 'string' },
-      'posthog-region': { default: 'us', type: 'string' },
       services: { type: 'string' },
       verbose: { default: false, short: 'v', type: 'boolean' },
     },
@@ -101,19 +91,11 @@ function parseCliOptions(): CliOptions {
     process.exit(0);
   }
 
-  const posthogRegion = values['posthog-region'] as PostHogRegion;
-  if (posthogRegion !== 'us' && posthogRegion !== 'eu') {
-    p.log.error('--posthog-region must be "us" or "eu"');
-    process.exit(1);
-  }
-
   return {
     dryRun: values['dry-run'] ?? false,
     infisicalOrgId: values['infisical-org-id'],
     infisicalProjectId: values['infisical-project-id'],
     noInteractive: values['no-interactive'] ?? false,
-    posthogApiKey: values['posthog-api-key'],
-    posthogRegion,
     services: values.services,
     verbose: values.verbose ?? false,
   };
@@ -161,47 +143,6 @@ async function promptForServices(
   }
 
   return servicesInput as SyncService[];
-}
-
-// ============================================================================
-// PostHog API Key
-// ============================================================================
-
-async function getPostHogApiKey(
-  providedKey: string | undefined,
-  noInteractive: boolean,
-  needsPostHog: boolean,
-): Promise<string | undefined> {
-  if (!needsPostHog) {
-    return undefined;
-  }
-
-  if (providedKey) {
-    return providedKey;
-  }
-
-  if (noInteractive) {
-    throw new Error(
-      '--posthog-api-key is required when syncing PostHog in non-interactive mode',
-    );
-  }
-
-  const apiKey = await p.text({
-    message: 'Enter your PostHog personal API key:',
-    placeholder:
-      'phx_xxx (create at https://us.posthog.com/settings/user-api-keys)',
-    validate: (v: string | undefined) => {
-      if (!v?.trim()) return 'PostHog API key is required';
-      if (!v.startsWith('phx_'))
-        return 'PostHog API key should start with "phx_"';
-    },
-  });
-
-  if (p.isCancel(apiKey)) {
-    throw new Error('Cancelled by user');
-  }
-
-  return apiKey as string;
 }
 
 // ============================================================================
@@ -284,20 +225,10 @@ async function main() {
       return;
     }
 
-    // Step 4: Get PostHog API key if needed
-    const needsPostHog = selectedServices.includes('posthog');
-    const posthogApiKey = await getPostHogApiKey(
-      options.posthogApiKey,
-      options.noInteractive,
-      needsPostHog,
-    );
-
-    // Step 5: Sync each service
+    // Step 4: Sync each service
     const results = await syncSecretsToInfisical({
       dryRun: options.dryRun,
       noInteractive: options.noInteractive,
-      posthogApiKey,
-      posthogRegion: options.posthogRegion,
       services: selectedServices,
       targetProjectId,
     });

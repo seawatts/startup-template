@@ -43,14 +43,14 @@ test('a structured call returns the schema and records one content-free generati
     sendGenerationsTo(null);
   }
   expect(seen).toHaveLength(1);
-  expect(seen[0]?.distinctId).toBe('org:org_1');
+  expect(seen[0]?.organizationId).toBe('org_1');
   expect(seen[0]?.properties).toMatchObject({
-    $ai_input_tokens: 120,
-    $ai_is_error: false,
-    $ai_model: 'openai/gpt-5-mini',
-    $ai_output_tokens: 40,
-    $ai_total_cost_usd: 0.00042,
+    cost_usd: 0.00042,
     finish_reason: 'stop',
+    input_tokens: 120,
+    model: 'openai/gpt-5-mini',
+    ok: true,
+    output_tokens: 40,
     prompt_version: suggestImprovementsVersion,
     purpose: 'suggest_improvements',
   });
@@ -79,5 +79,5 @@ test('a failed call is recorded as an error and still throws', async () => {
     sendGenerationsTo(null);
   }
   expect(seen.length).toBeGreaterThan(0);
-  expect(seen.every((g) => g.properties.$ai_is_error === true)).toBe(true);
+  expect(seen.every((g) => g.properties.ok === false)).toBe(true);
 });

@@ -1,10 +1,10 @@
 'use client';
 
+import { captureBrowserEvent } from '@seawatts/analytics/browser-event';
 import { MetricButton } from '@seawatts/analytics/components';
 import { useORPC } from '@seawatts/api/react/react';
 import { Icons } from '@seawatts/ui/custom/icons';
 import { useMutation } from '@tanstack/react-query';
-import posthog from 'posthog-js';
 import { useCallback, useState } from 'react';
 
 export function AuthCodeLoginButton({
@@ -28,7 +28,7 @@ export function AuthCodeLoginButton({
   const onLogin = useCallback(async () => {
     try {
       setError(undefined);
-      posthog.capture('auth_code_login_started');
+      captureBrowserEvent('cli_login_started');
       const result = await createAuthCode({});
 
       // Call onSuccess callback if provided
@@ -55,15 +55,10 @@ export function AuthCodeLoginButton({
         window.location.href = redirectUrl.href;
       }
 
-      posthog.capture('auth_code_login_success', {
-        hasCsrfToken: !!currentUrl.searchParams.get('csrf'),
-        isVSCode: !!redirectUri,
-        port: currentUrl.searchParams.get('port'),
-      });
+      captureBrowserEvent('cli_login_finished', { editor: !!redirectUri });
     } catch (error) {
       console.error('Failed to generate token:', error);
       setError('Failed to authenticate. Please try again.');
-      posthog?.captureException(error);
     }
   }, [createAuthCode, onSuccess]);
 

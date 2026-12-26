@@ -15,7 +15,6 @@ import {
 import { Input } from '@seawatts/ui/input';
 import { IconPlus } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import posthog from 'posthog-js';
 import { useState } from 'react';
 
 export function CreateApiKeyDialog() {
@@ -38,11 +37,6 @@ export function CreateApiKeyDialog() {
     if (!name.trim()) return;
 
     try {
-      // Track the API key creation
-      posthog.capture('api_keys_created', {
-        api_key_name: name.trim(),
-      });
-
       await createApiKey.mutateAsync({ name });
 
       // Reset form and close dialog

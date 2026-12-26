@@ -6,7 +6,7 @@ import {
   resetProductEventBudget,
 } from '../src/event-budget';
 
-// One event type must not flood PostHog: past its budget an event is
+// One event type must not push out the others: past its budget an event is
 // sampled and carries the rate.
 
 afterEach(resetProductEventBudget);

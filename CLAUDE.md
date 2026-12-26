@@ -2,7 +2,7 @@
 
 A Bun + Turborepo monorepo: apps in `apps/` (`web-app` is one Next.js app with marketing at `/` and the product at `/app`; `server` is the API as a standalone Bun server; plus `cli`, `chrome-extension`, `ios`), shared code in `packages/`, build tooling in `tooling/`. This file is the whole rule set; `docs/agents/` holds the detail for each rule. Read a detail file only when the change touches its area.
 
-Stack: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind 4, shadcn/ui (`packages/ui`), Drizzle on Postgres (`packages/db`), Better Auth (`packages/auth`), oRPC (`packages/api`), Vercel Workflow, Stripe, PostHog (`packages/analytics`), Biome, Lefthook, Infisical.
+Stack: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind 4, shadcn/ui (`packages/ui`), Drizzle on Postgres (`packages/db`), Better Auth (`packages/auth`), oRPC (`packages/api`), Vercel Workflow, Stripe, OpenTelemetry log records for events and errors (`packages/analytics`), Biome, Lefthook, Infisical.
 
 ## Commands
 
@@ -42,9 +42,9 @@ Stack: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind 4, shadcn/
 - Tests go where the behavior lives: logic and procedures in `bun test` suites, screens in `apps/web-app/e2e` at desktop and 390px; never skip or loosen a failing test (`docs/agents/tests.md`).
 - Speed: about 100 ms of server time per page; measure before and after (`SPEED=enabled bun test:e2e speed`, and the `Server-Timing` statement counts in dev), one round of requests per page, no N+1, a count for a badge and never the list, share "who is asking" lookups across one request's reads with `requestRead`; a read costs its serial round trips (about ten at most), so measure through the delay proxy (`bun db:delay`) at production's pool size and judge by production's `procedure_timed` events (`waited_ms` is time in line for a connection); a hosted server opens its connections at start; a rare write's heavy package (payments, email, PDFs, an AI SDK) loads with `await import()` inside that write, never at the top of an API area, and `packages/api/tests/cold-start-graph.test.ts` holds it; host cold-start numbers leave out the warm ping's own starts; whole-tenant reads page in SQL (`docs/agents/speed.md`).
 - Queries filter by tenant id explicitly, with row-level security as the backstop; cut statements and serial awaits per page, not transactions, and never share one transaction across a request's concurrent reads; queues of pending work get a partial index on the pending rows (`docs/agents/database.md`).
-- AI: every model call is the AI SDK through OpenRouter, from `model()` in `@seawatts/ai/model`, with a `purpose` and `promptVersion`, structured answers as a zod schema, and one content-free `$ai_generation` event per call (`docs/agents/ai.md`).
+- AI: every model call is the AI SDK through OpenRouter, from `model()` in `@seawatts/ai/model`, with a `purpose` and `promptVersion`, structured answers as a zod schema, and one content-free `ai_call` event per call (`docs/agents/ai.md`).
 - Observability: errors, events and logs carry opaque ids, enums, counts and durations, never names, emails or content; every entry point reports its errors with `service`, `area` and a short `code`; page views, saves, email sends and dependency heartbeats are events; alerts and dashboards are declared in the repo and applied by a script (`docs/agents/observability.md`).
-- Daily error triage: a scheduled Claude routine files yesterday's new production errors (PostHog, Vercel and any other host) as `error` issues and asks for a fix thread per issue; it never fixes code itself. Copy its prompt into the app's Claude project when the app goes live (`docs/agents/error-triage.md`).
+- Daily error triage: a scheduled Claude routine files yesterday's new production errors (seacloud, Vercel and any other host) as `error` issues and asks for a fix thread per issue; it never fixes code itself. Copy its prompt into the app's Claude project when the app goes live (`docs/agents/error-triage.md`).
 
 ## UI
 
@@ -57,7 +57,7 @@ Stack: Next.js 16 (App Router), React 19, TypeScript strict, Tailwind 4, shadcn/
 
 ## Every feature ships with
 
-- Analytics: every save has a row in `packages/api/src/product-events.ts` (its PostHog event, or why it has none); events are named in the catalog with content-free properties only; UI-only moments use `captureBrowserEvent` (`docs/agents/analytics-internal.md`).
+- Analytics: every save has a row in `packages/api/src/product-events.ts` (its event, or why it has none); events are named in the catalog with content-free properties only; UI-only moments use `captureBrowserEvent` (`docs/agents/analytics-internal.md`).
 - Internal (`/app/internal`): what staff need to see about a customer goes on the organization page in the same pull request; operators are rows in the `operators` table (`bun operators add <email>`), never an environment variable; operator reads use `operatorProcedure`, put organizations first and leave our own accounts out unless Include internal is on (`docs/agents/analytics-internal.md`).
 
 ## Pull requests

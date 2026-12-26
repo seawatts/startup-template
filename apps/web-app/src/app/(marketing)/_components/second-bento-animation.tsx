@@ -38,7 +38,6 @@ export function SecondBentoAnimation() {
           >
             <Icons.vercel />
             <Icons.replit />
-            <Icons.posthog />
           </OrbitingCircles>
         </div>
       </div>

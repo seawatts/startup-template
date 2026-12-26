@@ -1,5 +1,6 @@
 import { waitUntil } from '@vercel/functions';
 import { productEventWeight } from './event-budget';
+import { canSendLogRecords, sampleRate, sendLogRecord } from './log-records';
 import {
   type ProductEventName,
   type ProductEventProperties,
@@ -9,8 +10,8 @@ import {
 
 // Server-side product events. Capture after the action has committed.
 // Sending is best effort: it never throws, never delays the response (the
-// send is kept alive past it with `waitUntil`) and does nothing when PostHog
-// is not configured.
+// send is kept alive past it with `waitUntil`) and does nothing where no
+// receiver is configured (log-records.ts).
 
 export type ProductEvent<Name extends ProductEventName = ProductEventName> = {
   event: Name;
@@ -19,18 +20,18 @@ export type ProductEvent<Name extends ProductEventName = ProductEventName> = {
   organizationId?: string | null;
   surface: ProductSurface;
   properties?: ProductEventProperties<Name>;
-  /** The same key makes PostHog keep one copy of a retried event. */
+  /** The same key makes a retried event count once. */
   dedupeKey?: string;
 };
 
-type Sent = {
-  distinctId: string;
+export type SentEvent = {
   event: ProductEventName;
-  groups?: { organization: string };
-  properties: Record<string, unknown>;
+  organizationId?: string;
+  properties: Record<string, boolean | number | string>;
+  userId?: string;
   uuid?: string;
 };
-type Sink = (event: Sent) => void | Promise<void>;
+type Sink = (event: SentEvent) => void | Promise<void>;
 
 // Tests replace the sender to see what would be sent. A test sink skips the
 // per-event budget (a suite captures many events in one process) unless the
@@ -45,12 +46,21 @@ export function sendProductEventsTo(
   budgetInSink = options.budget ?? false;
 }
 
-async function send(event: Sent) {
-  if (sink) return sink(event);
-  if (!process.env.POSTHOG_KEY || !process.env.POSTHOG_HOST) return;
-  // Loaded on first use: most requests capture nothing.
-  const { posthog } = await import('./posthog/server');
-  await posthog.captureImmediate(event);
+async function send(sent: SentEvent) {
+  if (sink) return sink(sent);
+  if (!canSendLogRecords()) return;
+  const { sample_rate: weight, ...properties } = sent.properties;
+  await sendLogRecord({
+    attributes: {
+      ...properties,
+      // A retry of ours can reach a receiver that already has the event.
+      'log.record.uid': sent.uuid ?? crypto.randomUUID(),
+      'organization.id': sent.organizationId,
+      sample_rate: sampleRate(Number(weight ?? 1)),
+      'user.id': sent.userId,
+    },
+    eventName: sent.event,
+  });
 }
 
 export function captureProductEvent<Name extends ProductEventName>(
@@ -66,21 +76,15 @@ export function captureProductEvent<Name extends ProductEventName>(
     typeof properties.sample_rate === 'number' && properties.sample_rate > 1
       ? properties.sample_rate
       : 1;
-  const sent: Sent = {
-    distinctId:
-      input.userId ??
-      (input.organizationId ? `org:${input.organizationId}` : 'anonymous'),
+  const sent: SentEvent = {
     event: input.event,
-    ...(input.organizationId
-      ? { groups: { organization: input.organizationId } }
-      : {}),
     properties: {
       ...properties,
       surface: input.surface,
       ...(earlier * weight > 1 ? { sample_rate: earlier * weight } : {}),
-      // An event with no person behind it creates no person profile.
-      ...(input.userId ? {} : { $process_person_profile: false }),
     },
+    ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+    ...(input.userId ? { userId: input.userId } : {}),
     ...(input.dedupeKey ? { uuid: dedupeUuid(input.dedupeKey) } : {}),
   };
   const done = Promise.resolve()

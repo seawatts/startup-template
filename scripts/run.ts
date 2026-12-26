@@ -16,7 +16,7 @@ import * as p from '@clack/prompts';
 // Script metadata for display
 const SCRIPT_INFO: Record<string, { description: string; icon: string }> = {
   'clone-project': {
-    description: 'Clone a project with Infisical, PostHog, and Vercel',
+    description: 'Clone a project with Infisical and Vercel',
     icon: '🚀',
   },
   'sync-secrets': {

@@ -2,7 +2,7 @@ import { ORPCReactProvider } from '@seawatts/api/react/react';
 
 import { debug } from '@seawatts/logger';
 import { Box, Text } from 'ink';
-import { type FC, useEffect, useRef } from 'react';
+import { type FC, useRef } from 'react';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { Ascii } from '~/components/ascii';
 import { Router } from '~/components/router';
@@ -10,13 +10,7 @@ import { AuthProvider } from '~/context/auth-context';
 import { RouterProvider } from '~/context/router-context';
 import { SignedIn } from '~/guards';
 import { useDimensions } from '~/hooks/use-dimensions';
-import {
-  capture,
-  captureException,
-  PostHogIdentifyUser,
-  PostHogOptIn,
-  PostHogPageView,
-} from '~/lib/posthog';
+import { sendFailure } from '~/lib/events';
 import { useAuthStore } from '~/stores/auth-store';
 import { useCliStore } from '~/stores/cli-store';
 import { useRouterStore } from '~/stores/router-store';
@@ -26,7 +20,7 @@ const log = debug('seawatts:cli:layout');
 function ErrorFallback({ error }: FallbackProps) {
   const err = error instanceof Error ? error : new Error(String(error));
   log('An error occurred:', err);
-  captureException(err);
+  sendFailure(err);
 
   return (
     <Box>
@@ -43,16 +37,6 @@ function AppContent() {
   const command = useCliStore.use.command?.();
   const currentPath = useRouterStore.use.currentPath();
   const hasNavigatedToCommand = useRef(false);
-
-  useEffect(() => {
-    capture({
-      event: 'dimensions_changed',
-      properties: {
-        height: dimensions.height,
-        width: dimensions.width,
-      },
-    });
-  }, [dimensions]);
 
   if (isValidating) {
     return (
@@ -98,18 +82,14 @@ function AppContent() {
 
 export const Layout: FC = () => {
   return (
-    <PostHogOptIn enableTelemetry={true}>
-      <ErrorBoundary FallbackComponent={ErrorFallback}>
-        <AuthProvider>
-          <RouterProvider>
-            <PostHogPageView />
-            <PostHogIdentifyUser />
-            <ORPCReactProvider sourceHeader="cli">
-              <AppContent />
-            </ORPCReactProvider>
-          </RouterProvider>
-        </AuthProvider>
-      </ErrorBoundary>
-    </PostHogOptIn>
+    <ErrorBoundary FallbackComponent={ErrorFallback}>
+      <AuthProvider>
+        <RouterProvider>
+          <ORPCReactProvider sourceHeader="cli">
+            <AppContent />
+          </ORPCReactProvider>
+        </RouterProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 };

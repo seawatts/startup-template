@@ -11,7 +11,6 @@ import {
 import { cn } from '@seawatts/ui/lib/utils';
 import { IconCheck } from '@tabler/icons-react';
 import { motion } from 'motion/react';
-import posthog from 'posthog-js';
 import { memo, useMemo, useState } from 'react';
 import type { siteConfig } from '~/app/(marketing)/_lib/config';
 import { TEAM_PRICING } from '~/app/(marketing)/_lib/config';
@@ -104,15 +103,6 @@ export const PricingCard = memo(function PricingCard({
 
   const isSubscribing = checkout.isPending;
 
-  // Track pricing card view
-  useState(() => {
-    posthog.capture('pricing_card_viewed', {
-      billing_cycle: billingCycle,
-      location: 'pricing_section',
-      plan_name: tier.name,
-    });
-  });
-
   // Calculate team price
   const teamPrice = useMemo(() => {
     if (tier.name !== 'Team') return 0;
@@ -135,54 +125,18 @@ export const PricingCard = memo(function PricingCard({
   const handleSubscribe = async () => {
     if (!activeOrg?.id) return;
 
-    // Track subscription attempt
-    posthog.capture('subscription_attempted', {
-      billing_cycle: billingCycle,
-      location: 'pricing_section',
-      organization_id: activeOrg.id,
-      plan_name: tier.name,
-      team_seats: tier.name === 'Team' ? teamSeats : undefined,
-    });
-
     try {
       await checkout.start({
         billingInterval: billingCycle,
         planType: tier.name === 'Team' ? 'team' : 'free',
       });
-
-      // Track successful checkout creation
-      posthog.capture('checkout_session_created', {
-        billing_cycle: billingCycle,
-        location: 'pricing_section',
-        organization_id: activeOrg.id,
-        plan_name: tier.name,
-        team_seats: tier.name === 'Team' ? teamSeats : undefined,
-      });
     } catch (error) {
       console.error('Failed to create checkout session:', error);
-
-      // Track checkout failure
-      posthog.capture('checkout_session_failed', {
-        billing_cycle: billingCycle,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        location: 'pricing_section',
-        organization_id: activeOrg.id,
-        plan_name: tier.name,
-        team_seats: tier.name === 'Team' ? teamSeats : undefined,
-      });
     }
   };
 
   const handleTeamSeatsChange = (seats: number) => {
     setTeamSeats(seats);
-
-    // Track team seats change
-    posthog.capture('team_seats_changed', {
-      billing_cycle: billingCycle,
-      location: 'pricing_section',
-      new_seats: seats,
-      plan_name: tier.name,
-    });
   };
 
   const renderButton = () => {
@@ -197,10 +151,8 @@ export const PricingCard = memo(function PricingCard({
                 : `${tier.buttonColor} shadow-[0px_1px_2px_0px_rgba(255,255,255,0.16)_inset,0px_3px_3px_-1.5px_rgba(16,24,40,0.24),0px_1px_1px_-0.5px_rgba(16,24,40,0.20)]`
             }`}
             href="/app/onboarding"
+            location="pricing_card"
             metric="pricing_card_create_webhook_url_clicked"
-            properties={{
-              location: 'pricing_card',
-            }}
           >
             Install Extension
           </MetricLink>
@@ -269,10 +221,8 @@ export const PricingCard = memo(function PricingCard({
                       : `${tier.buttonColor} shadow-[0px_1px_2px_0px_rgba(255,255,255,0.16)_inset,0px_3px_3px_-1.5px_rgba(16,24,40,0.24),0px_1px_1px_-0.5px_rgba(16,24,40,0.20)]`
                   }`}
                   href="/app/onboarding"
+                  location="pricing_card"
                   metric="pricing_card_create_webhook_url_clicked"
-                  properties={{
-                    location: 'pricing_card',
-                  }}
                 >
                   Install Extension
                 </MetricLink>
@@ -299,10 +249,8 @@ export const PricingCard = memo(function PricingCard({
                       : `${tier.buttonColor} shadow-[0px_1px_2px_0px_rgba(255,255,255,0.16)_inset,0px_3px_3px_-1.5px_rgba(16,24,40,0.24),0px_1px_1px_-0.5px_rgba(16,24,40,0.20)]`
                   }`}
                   href="/app/onboarding"
+                  location="pricing_card"
                   metric="pricing_card_create_webhook_url_clicked"
-                  properties={{
-                    location: 'pricing_card',
-                  }}
                 >
                   Install Extension
                 </MetricLink>

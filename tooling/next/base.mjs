@@ -1,5 +1,4 @@
 import withBundleAnalyzer from '@next/bundle-analyzer';
-import { withPostHogConfig } from '@posthog/nextjs-config';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -72,16 +71,4 @@ const configWithPlugins = withPlugins.reduce(
   nextConfig,
 );
 
-/** @type {import('next').NextConfig} */
-const finalConfig =
-  process.env.POSTHOG_PERSONAL_API_KEY &&
-  process.env.POSTHOG_ENV_ID &&
-  process.env.CI
-    ? withPostHogConfig(configWithPlugins, {
-        envId: process.env.POSTHOG_ENV_ID, // Environment ID
-        host: process.env.NEXT_PUBLIC_POSTHOG_HOST, // (optional), defaults to https://us.posthog.com
-        personalApiKey: process.env.POSTHOG_PERSONAL_API_KEY, // Personal API Key
-      })
-    : configWithPlugins;
-
-export default finalConfig;
+export default configWithPlugins;

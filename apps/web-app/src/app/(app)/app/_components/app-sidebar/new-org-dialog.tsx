@@ -262,11 +262,8 @@ export function NewOrgDialog({ open, onOpenChange }: NewOrgDialogProps) {
               <Button asChild>
                 <MetricLink
                   href="/app/settings/billing"
+                  location="new_org_dialog"
                   metric="new_org_dialog_upgrade_clicked"
-                  properties={{
-                    destination: '/app/settings/billing',
-                    location: 'new_org_dialog',
-                  }}
                 >
                   Upgrade to create organizations
                 </MetricLink>

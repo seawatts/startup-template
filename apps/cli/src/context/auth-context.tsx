@@ -1,6 +1,6 @@
 import { debug } from '@seawatts/logger';
 import { type PropsWithChildren, useEffect } from 'react';
-import { captureException } from '~/lib/posthog';
+import { sendFailure } from '~/lib/events';
 import { useAuthStore } from '~/stores/auth-store';
 import { useCliStore } from '~/stores/cli-store';
 import { useRouterStore } from '~/stores/router-store';
@@ -27,7 +27,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           await exchangeAuthCode(code);
         } catch (error) {
           log('AuthProvider: Token validation failed:', error);
-          captureException(error as Error);
+          sendFailure(error);
           navigate('/login');
         }
       } else {
@@ -39,7 +39,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           }
         } catch (error) {
           log('AuthProvider: Token validation failed:', error);
-          captureException(error as Error);
+          sendFailure(error);
           navigate('/login');
         }
       }

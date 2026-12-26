@@ -12,7 +12,7 @@ This is the main web application for the SeaWatts startup template, built with N
 - **oRPC** for type-safe APIs
 - **Better Auth** for authentication
 - **Postgres** through Drizzle for the database
-- **PostHog** for analytics
+- **Events and errors** sent to the host as OpenTelemetry log records
 
 ## Development
 

@@ -37,10 +37,6 @@ export function NavMain({
                 <MetricLink
                   href={item.url}
                   metric="navigation_main_menu_clicked"
-                  properties={{
-                    menu_item: item.title,
-                    url: item.url,
-                  }}
                 >
                   {item.icon && <item.icon />}
                   <span>{item.title}</span>

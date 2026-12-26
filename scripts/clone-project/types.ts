@@ -25,22 +25,6 @@ export interface Secret {
   type?: string;
 }
 
-// PostHog types
-export interface PostHogOrg {
-  id: string;
-  name: string;
-  slug: string;
-}
-
-export interface PostHogProject {
-  id: number;
-  name: string;
-  api_token: string;
-  organization: string;
-}
-
-export type PostHogRegion = 'us' | 'eu';
-
 // Vercel types
 export interface VercelProject {
   id: string;
@@ -70,7 +54,7 @@ export type Environment = (typeof ENVIRONMENTS)[number];
 // Sync Service Types
 // ============================================================================
 
-export const SYNC_SERVICES = ['posthog', 'vercel'] as const;
+export const SYNC_SERVICES = ['vercel'] as const;
 export type SyncService = (typeof SYNC_SERVICES)[number];
 
 /** Service metadata for display */
@@ -78,19 +62,7 @@ export const SERVICE_INFO: Record<
   SyncService,
   { label: string; hint: string }
 > = {
-  posthog: { hint: 'Product analytics', label: 'PostHog' },
   vercel: { hint: 'Deployment & hosting', label: 'Vercel' },
-};
-
-/** Variables that can be auto-fetched from each service */
-export const SERVICE_AUTO_SECRETS: Record<SyncService, string[]> = {
-  posthog: [
-    'POSTHOG_KEY',
-    'NEXT_PUBLIC_POSTHOG_KEY',
-    'POSTHOG_HOST',
-    'NEXT_PUBLIC_POSTHOG_HOST',
-  ],
-  vercel: [],
 };
 
 /** Variables that must be prompted from the user */
@@ -98,13 +70,6 @@ export const SERVICE_MANUAL_SECRETS: Record<
   SyncService,
   Array<{ key: string; hint?: string; secret?: boolean }>
 > = {
-  posthog: [
-    {
-      hint: 'Create at https://us.posthog.com/settings/user-api-keys',
-      key: 'POSTHOG_PERSONAL_API_KEY',
-      secret: true,
-    },
-  ],
   vercel: [
     {
       hint: 'Create at https://vercel.com/account/tokens',
@@ -120,9 +85,8 @@ export const SERVICE_MANUAL_SECRETS: Record<
   ],
 };
 
-/** All variables for a service (auto + manual) */
+/** All variables for a service  */
 export const SERVICE_ALL_SECRETS: Record<SyncService, string[]> = {
-  posthog: [...SERVICE_AUTO_SECRETS.posthog, 'POSTHOG_PERSONAL_API_KEY'],
   vercel: ['VERCEL_TOKEN', 'TURBO_TEAM', 'TURBO_TOKEN'],
 };
 

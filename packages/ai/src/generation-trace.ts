@@ -1,8 +1,11 @@
+import {
+  canSendLogRecords,
+  sendLogRecord,
+} from '@seawatts/analytics/log-records';
 import type { LanguageModelMiddleware } from 'ai';
 
-// One PostHog `$ai_generation` event per model call (docs/agents/ai.md), so
-// spend, latency and failures show in PostHog's LLM analytics by purpose,
-// model and prompt version. Only counts, ids and fixed labels leave: never a
+// One `ai_call` event per model call (docs/agents/ai.md), so spend, latency
+// and failures can be added up by purpose, model and prompt version. Only counts, ids and fixed labels leave: never a
 // prompt, an output or anything a person typed.
 
 export type GenerationContext = {
@@ -13,13 +16,14 @@ export type GenerationContext = {
   /** Opaque ids only. */
   organizationId?: string | null;
   userId?: string | null;
-  /** Calls of one turn share a trace id; absent, a call is its own trace. */
+  /** Calls of one turn share an id; absent, a call is a turn of its own. */
   traceId?: string;
 };
 
 export type Generation = {
-  distinctId: string;
+  organizationId?: string | null;
   properties: Record<string, boolean | number | string>;
+  userId?: string | null;
 };
 type Sink = (generation: Generation) => void | Promise<void>;
 
@@ -67,47 +71,47 @@ export function generationEvent(
     labelShape.test(value) ? value : fallback;
   const id = crypto.randomUUID();
   const properties: Record<string, boolean | number | string> = {
-    $ai_is_error: call.error ?? false,
-    $ai_latency: Math.max(0, call.latencyMs) / 1000,
-    $ai_model: call.model.slice(0, 128),
-    $ai_provider: call.provider.slice(0, 64),
-    $ai_span_name: label(context.purpose, 'other'),
-    $ai_trace_id: context.traceId ?? id,
-    $process_person_profile: Boolean(context.userId),
+    latency_ms: Math.round(Math.max(0, call.latencyMs)),
+    model: call.model.slice(0, 128),
+    ok: !call.error,
     prompt_version: label(context.promptVersion, 'unversioned'),
+    provider: call.provider.slice(0, 64),
     purpose: label(context.purpose, 'other'),
+    turn: context.traceId ?? id,
   };
   if (call.finishReason && finishReasons.has(call.finishReason))
     properties.finish_reason = call.finishReason;
   const numbers: Array<[string, number | undefined | null]> = [
-    ['$ai_input_tokens', call.usage?.inputTokens?.total],
-    ['$ai_output_tokens', call.usage?.outputTokens?.total],
-    ['$ai_cache_read_input_tokens', call.usage?.inputTokens?.cacheRead],
-    ['$ai_cache_creation_input_tokens', call.usage?.inputTokens?.cacheWrite],
-    ['$ai_reasoning_tokens', call.usage?.outputTokens?.reasoning],
-    // When OpenRouter reports the charge it is the cost; otherwise PostHog
-    // prices the tokens from its own model list.
-    ['$ai_total_cost_usd', reportedCost(call.metadata)],
+    ['input_tokens', call.usage?.inputTokens?.total],
+    ['output_tokens', call.usage?.outputTokens?.total],
+    ['cache_read_tokens', call.usage?.inputTokens?.cacheRead],
+    ['cache_write_tokens', call.usage?.inputTokens?.cacheWrite],
+    ['reasoning_tokens', call.usage?.outputTokens?.reasoning],
+    // Only when OpenRouter reports what it charged.
+    ['cost_usd', reportedCost(call.metadata)],
   ];
   for (const [name, value] of numbers)
     if (typeof value === 'number' && Number.isFinite(value))
       properties[name] = value;
   return {
-    distinctId:
-      context.userId ??
-      (context.organizationId ? `org:${context.organizationId}` : 'server'),
+    organizationId: context.organizationId,
     properties,
+    userId: context.userId,
   };
 }
 
 async function send(generation: Generation) {
   if (sink) return sink(generation);
-  if (!process.env.POSTHOG_KEY || !process.env.POSTHOG_HOST) return;
-  const { posthog } = await import('@seawatts/analytics/posthog/server');
-  await posthog.captureImmediate({
-    distinctId: generation.distinctId,
-    event: '$ai_generation',
-    properties: generation.properties,
+  if (!canSendLogRecords()) return;
+  // Not awaited: the answer must not wait for it.
+  void sendLogRecord({
+    attributes: {
+      ...generation.properties,
+      'log.record.uid': crypto.randomUUID(),
+      'organization.id': generation.organizationId,
+      'user.id': generation.userId,
+    },
+    eventName: 'ai_call',
   });
 }
 

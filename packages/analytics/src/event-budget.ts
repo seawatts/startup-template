@@ -1,14 +1,12 @@
-// No single event type may flood PostHog. In Shuffl, one Slack webhook flood
-// sent 1.1M events in a day (the project normally sent about 2,000) and used
-// up the month's free analytics allowance, which stopped every other event
-// until the reset.
+// No single event type may push out the others: the receiver keeps a fixed
+// number of an app's events. In another app one webhook flood sent 1.1M in a
+// day, where about 2,000 were normal.
 //
 // Each server keeps a budget per event name. The first `fullPerHour` of an
 // event in a clock hour are sent as they are; past that only 1 in
 // `overflowRate` is sent. Once a server has sent `dailyCeiling` of one event
 // in a UTC day, every further one is kept 1 in `afterCeilingRate`. A kept
-// event carries `sample_rate` (how many it stands for), so counts scale back
-// up: sum `sample_rate`, not `count()`.
+// event carries how many it stands for, so counts scale back up.
 //
 // The budget is per process, kept in memory: shared counting would put a
 // database write on every event, and capturing must stay cheap.

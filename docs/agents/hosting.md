@@ -16,13 +16,14 @@ The web app runs whole on seacloud: pages, API, workflows and crons in one conta
 | --- | --- |
 | `POSTGRES_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `LOGIN_*` or `GOOGLE_*` | Seacloud sets them. `/api/health` answers 503 without the database, the secret or a way to sign in |
 | `POSTGRES_AUTH_URL`, `POSTGRES_WORKER_URL`, `DATABASE_CA_CERT`, `CRON_SECRET`, `WORKFLOW_POSTGRES_URL` | Seacloud sets them |
-| `POSTHOG_KEY`, `POSTHOG_HOST` | Nothing is sent; errors are still logged |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `EVENTS_KEY` | Seacloud sets them. Nothing is sent from servers or pages; errors are still logged |
 | `STRIPE_*`, `RESEND_API_KEY`, `OPENROUTER_API_KEY` | Only the call that uses it fails |
 
 `/api/health` (`packages/api/src/http/health.ts`) asks each database role one query and names the part that failed, so a deploy that can't work stops there and the old version stays.
 
 ## Differences from Vercel
 
+- Events and errors go to seacloud, from servers and pages ([observability.md](observability.md#where-it-goes)). On Vercel there is nowhere to send them: errors are in the runtime log, the rest is dropped.
 - `inProduction()` and `release()` in `@seawatts/utils/hosting` know both hosts. Don't read `VERCEL_ENV` or `SEACLOUD_COMMIT` elsewhere.
 - A request's own URL names the inside address (`http://0.0.0.0:3000`). For the public one use `publicOrigins()`.
 - Workflows run in Postgres (`packages/api/src/workflows/postgres-world.ts`): at start the server makes the tables and begins taking work. It opens 5 connections and does 5 jobs at a time, because two versions overlap during a deploy and the login has 20; `WORKFLOW_POSTGRES_MAX_POOL_SIZE` and `WORKFLOW_POSTGRES_WORKER_CONCURRENCY` change that.

@@ -5,7 +5,7 @@ import { captureProductEvent } from '@seawatts/analytics/capture';
 // answered (docs/agents/observability.md, third-party events). Deliveries
 // that arrive by the hundred thousand (types we ignore, refused signatures)
 // are kept 1 in `routineSampleRate`, carrying `sample_rate`, so one noisy
-// provider can't use up PostHog's free allowance. Handled and failed ones are
+// provider can't push out every other event. Handled and failed ones are
 // always kept.
 
 export const routineSampleRate = 100;

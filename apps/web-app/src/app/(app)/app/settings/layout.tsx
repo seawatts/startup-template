@@ -56,10 +56,6 @@ export default function SettingsLayout({
               <MetricLink
                 href={tab.href}
                 metric="navigation_settings_tab_clicked"
-                properties={{
-                  tab_name: tab.label,
-                  tab_value: tab.value,
-                }}
               >
                 {tab.label}
               </MetricLink>

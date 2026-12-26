@@ -1,8 +1,8 @@
 'use client';
 
+import { captureBrowserEvent } from '@seawatts/analytics/browser-event';
 import { cn } from '@seawatts/ui/lib/utils';
 import { motion } from 'motion/react';
-import posthog from 'posthog-js';
 
 interface PricingTabsProps {
   activeTab: 'yearly' | 'monthly';
@@ -17,11 +17,7 @@ export function PricingTabs({
 }: PricingTabsProps) {
   const handleTabChange = (tab: 'yearly' | 'monthly') => {
     if (tab !== activeTab) {
-      posthog.capture('billing_cycle_changed', {
-        from_billing_cycle: activeTab,
-        location: 'pricing_section',
-        to_billing_cycle: tab,
-      });
+      captureBrowserEvent('billing_cycle_changed', { cycle: tab });
       setActiveTab(tab);
     }
   };

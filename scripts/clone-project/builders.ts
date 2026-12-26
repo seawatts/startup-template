@@ -10,15 +10,9 @@ export function isDatabaseSecret(key: string): boolean {
 /** The new app's own values, the same in every environment. */
 export function buildProjectSecrets(
   betterAuthSecret: string,
-  posthogApiKey: string,
-  posthogHost: string,
 ): Record<string, string> {
   return {
     BETTER_AUTH_SECRET: betterAuthSecret,
-    NEXT_PUBLIC_POSTHOG_HOST: posthogHost,
-    NEXT_PUBLIC_POSTHOG_KEY: posthogApiKey,
-    POSTHOG_HOST: posthogHost,
-    POSTHOG_KEY: posthogApiKey,
   };
 }
 
