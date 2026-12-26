@@ -15,17 +15,13 @@ export default withWorkflow({
     '/**': [
       '../../node_modules/@vercel/oidc/node_modules/jose/dist/browser/**/*',
     ],
-    // The workflow backend of a server of our own, loaded by name
-    // (@seawatts/api/workflows/postgres-world). There all routes are one
-    // server, so naming it for one is enough; Vercel has its own queue.
-    ...(process.env.VERCEL
-      ? {}
-      : {
-          '/api/health': tracedPackage(
-            '@workflow/world-postgres',
-            import.meta.dirname,
-          ),
-        }),
+    // The workflow backend, loaded by name
+    // (@seawatts/api/workflows/postgres-world). All routes are one server, so
+    // naming it for one is enough.
+    '/api/health': tracedPackage(
+      '@workflow/world-postgres',
+      import.meta.dirname,
+    ),
   },
   // With API_URL set, the API server (apps/server) answers every /api path
   // and short link, and this app serves only pages; the browser still talks

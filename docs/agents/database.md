@@ -21,9 +21,9 @@ Drizzle on Postgres through postgres.js, in `packages/db`. The client also works
 
 - `prepare: false`, because a prepared statement belongs to one server connection and a transaction pooler hands out a different one per transaction.
 - `connect_timeout: 5`: fail fast instead of stacking requests behind a pooler that is out of client slots.
-- Idle timeout 240 s on a serverless host (20 s elsewhere), so a quiet minute doesn't cost a TLS and password round trip on the next click.
+- Idle timeout 20 s: an idle connection is a Postgres backend, and opening one beside the database takes milliseconds.
 - Pool size 10 per server; `DATABASE_POOL_MAX` overrides it. It bounds your share of the pooler's client limit.
-- Put the app's functions in the database's region.
+- Keep the app and its database on one machine or in one zone.
 
 ## The driver and its patch
 
@@ -58,7 +58,7 @@ Inside `readingOnly` the client refuses `pg_advisory_lock`, `pg_advisory_xact_lo
 
 ## After the response
 
-Email, third-party calls and analytics run after the response through the platform's `after`/`waitUntil`, with failures sent to error tracking. Never `void task()`: a serverless instance freezes once it has answered, mid-transaction if that is where the task was, and leaves a connection idle in transaction until the pooler fills up. Tests that check an after-response effect wait for it to settle first.
+Email, third-party calls and analytics run after the response through Next's `after` or the server's `later`, with failures sent to error tracking. Never `void task()`: its failure is reported nowhere, and a deploy can stop the server in the middle of it, where a tracked one is waited for. Tests that check an after-response effect wait for it to settle first.
 
 ## Measuring
 

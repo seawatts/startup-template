@@ -2,8 +2,8 @@
  * Merges a pull request the way every thread does (docs/agents/merging.md):
  * squash, only at the commit checked out here, and only when its description
  * says which issue it belongs to. Afterwards every finished issue is closed
- * and every partly done one carries what is left, and it stays until the
- * release that merge started is live, so a failed one is never missed.
+ * and every partly done one carries what is left. Seacloud deploys main by
+ * itself.
  *
  *   bun premerge && git push origin <branch> && bun pr:merge <number>
  *   bun pr:merge <number> --check    # read the description, merge nothing
@@ -17,7 +17,7 @@
 import { spawnSync } from 'node:child_process';
 import { cleanTree, output, receiptKeys } from './checks/core';
 import { FOOTER, gh, REPO } from './github';
-import { followRelease, standingFailures } from './release/follow';
+import { standingFailures } from './release/standing';
 
 export type Links = {
   /** Issues this finishes. */
@@ -134,7 +134,6 @@ if (import.meta.main) {
     body: string | null;
     draft: boolean;
     head: { sha: string };
-    merge_commit_sha: string | null;
     merged: boolean;
   }>([`${REPO}/pulls/${number}`]);
   const links = readLinks(pull.body ?? '');
@@ -150,7 +149,6 @@ if (import.meta.main) {
   }
 
   // Merged already means an earlier run stopped partway: finish the issues.
-  let released = pull.merge_commit_sha;
   if (!pull.merged) {
     for (const line of standingFailures()) console.error(line);
     if (pull.draft)
@@ -162,7 +160,7 @@ if (import.meta.main) {
       stop([
         `Pull request ${number} is at ${pull.head.sha.slice(0, 8)}, this checkout at ${head.slice(0, 8)}: push first.`,
       ]);
-    released = gh<{ sha: string }>([
+    gh([
       '-X',
       'PUT',
       `${REPO}/pulls/${number}/merge`,
@@ -172,7 +170,7 @@ if (import.meta.main) {
       `sha=${head}`,
       '-f',
       `commit_message=${squashBody(branchCommits(), await receiptKeys(cleanTree()))}`,
-    ]).sha;
+    ]);
     console.info(`Merged pull request ${number}.`);
   }
 
@@ -203,10 +201,7 @@ if (import.meta.main) {
       console.info(`Issue ${issue} stays open: ${left}`);
     }
 
-  if (released) {
-    console.info('Following the production release (about 3 minutes).');
-    const release = await followRelease(released);
-    if (!release.ok) stop([release.message]);
-    console.info(release.message);
-  }
+  console.info(
+    'Seacloud deploys main by itself. `sc deploy list` (or its MCP tool) says how it went.',
+  );
 }

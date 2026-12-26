@@ -1,7 +1,7 @@
 // The API as a standalone Bun server: the signed-in app's API, the public
 // REST API, MCP, sign-in, webhooks and the workflows behind events and
 // schedules, on one long-running process (docs/agents/server.md). The web
-// app's own route files answer the same way on Vercel.
+// app's own route files answer the same way.
 //
 //   bun run --cwd apps/server dev     builds the workflows, then serves
 //   bun run --cwd apps/server start   serves a build
@@ -65,7 +65,7 @@ const server = Bun.serve({
 });
 console.info(JSON.stringify({ event: 'server.listening', port: server.port }));
 
-// The schedule reconciliation, which Vercel Cron runs for the web app: a
+// The schedule reconciliation, which seacloud calls on the web app: a
 // chain no host started, or whose run was lost, starts again. Hourly here,
 // since it costs one query when nothing is wrong.
 const reconcile = () =>

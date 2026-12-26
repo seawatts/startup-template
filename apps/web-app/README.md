@@ -27,11 +27,7 @@ bun dev
 
 ## Deployment
 
-Deploy to Vercel:
-
-```bash
-vercel --prod
-```
+A push to `main` deploys it on seacloud (`docs/agents/hosting.md`).
 
 ## Learn More
 

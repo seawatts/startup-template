@@ -68,14 +68,6 @@ test('no workflow, script or doc names another Bun version', async () => {
   expect(wrong).toEqual([]);
 });
 
-test('the Vercel runtime is the same major version', async () => {
-  const vercel: { bunVersion?: string } = await Bun.file(
-    `${root}apps/web-app/vercel.json`,
-  ).json();
-  // Vercel accepts only a major range here, so the major is what can agree.
-  expect(vercel.bunVersion).toBe(`${pinned?.split('.')[0]}.x`);
-});
-
 test('the scan catches each way of naming a version', () => {
   expect(namedVersions('bun-version: latest')).toEqual(['latest']);
   expect(namedVersions('bun-version: "1.0.0"')).toEqual(['1.0.0']);

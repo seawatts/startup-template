@@ -10,7 +10,7 @@ bun premerge && git push origin <branch> && bun pr:merge <number>
 
 - Chain them with `&&`, never `;`: a check that fails must stop the merge.
 - `bun premerge` merges `origin/main` into the branch, puts the branch's new migrations after main's (`scripts/migration-numbers.ts`), then runs the checks in `scripts/checks/list.ts`. A conflict outside `packages/db/drizzle/meta/` stops it: resolve it, commit, run it again. It refuses uncommitted changes.
-- `bun pr:merge` refuses a draft, a description with no issue line, and a head that isn't the commit premerge checked. Then it squashes, checks that every finished issue closed, and follows the release until production answers. Give it ten minutes.
+- `bun pr:merge` refuses a draft, a description with no issue line, and a head that isn't the commit premerge checked. Then it squashes and checks that every finished issue closed. Seacloud then deploys by itself; `sc deploy list --project <name>` says whether it went live.
 - Don't run premerge again only because `main` moved. The merge goes through unless it conflicts.
 - `git push` runs `scripts/pre-push.ts`: a secret scan of the pushed commits and the typecheck, unless the same files already passed. Never `--no-verify`.
 - One heavy command at a time: a push and a premerge together can use up a small machine's memory.

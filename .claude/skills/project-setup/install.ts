@@ -2,8 +2,8 @@
 // project's own names filled in. Read SKILL.md first: it says what each part
 // needs before and after.
 //
-//   bun .claude/skills/project-setup/install.ts --config setup.json --parts checks,release --dry-run
-//   bun .claude/skills/project-setup/install.ts --config setup.json --parts checks,release
+//   bun .claude/skills/project-setup/install.ts --config setup.json --parts checks,ios --dry-run
+//   bun .claude/skills/project-setup/install.ts --config setup.json --parts checks,ios
 //
 // A file that already exists with other content is left alone and named, so
 // nothing is overwritten unasked; `--replace <path>` takes the skill's version
@@ -22,7 +22,6 @@ const ASSETS = join(import.meta.dir, 'assets');
 
 export const PARTS = [
   'checks',
-  'release',
   'ios',
   'cleanup',
   'schedules',
@@ -34,8 +33,7 @@ const NEEDS: Record<Part, Part[]> = {
   checks: [],
   cleanup: [],
   // Builds and simulators pile up fastest, so iPhone work brings the cleanup.
-  ios: ['checks', 'release', 'cleanup'],
-  release: ['checks'],
+  ios: ['checks', 'cleanup'],
   schedules: ['checks'],
   // It borrows the checks' throwaway databases.
   stress: ['checks'],
@@ -48,15 +46,13 @@ export type Setup = {
   appleTeam?: string;
   /** The iPhone app's bundle id. Only with the ios part. */
   bundleId?: string;
-  /** The production web address without https://: www.acme.com. */
-  host: string;
   /** The checkout on the Mac, from the home folder. */
   macCheckout?: string;
   /** Who gives the go on production, as the guides should name them. */
   owner: string;
   /** owner/name on GitHub. */
   repo: string;
-  /** Where the release and the iPhone jobs run. */
+  /** Where the iPhone jobs run. */
   runner: 'github' | 'self-hosted';
   /** IANA time zone the schedules and build notes use. */
   timeZone: string;
@@ -74,10 +70,6 @@ export function problems(setup: Setup, parts: readonly string[]): string[] {
     'app: letters and digits, starting with a capital (Acme).',
   );
   need(/^[\w.-]+\/[\w.-]+$/.test(setup.repo ?? ''), 'repo: owner/name.');
-  need(
-    /^[a-z0-9.-]+\.[a-z]+$/.test(setup.host ?? ''),
-    'host: the production address without https://.',
-  );
   need(setup.owner?.trim(), 'owner: who gives the go on production.');
   need(
     ['private', 'public'].includes(setup.visibility),
@@ -130,10 +122,6 @@ export function folders(parts: readonly Part[], setup: Setup): string[] {
   const list: string[] = PARTS.filter((part) => wanted.has(part));
   if (wanted.has('ios') && setup.runner === 'self-hosted')
     list.push('ios-runner');
-  // The release jobs move to Linux runners in a VM on the Mac only while a
-  // repository variable says so (docs/agents/production.md).
-  if (wanted.has('release') && setup.runner === 'self-hosted')
-    list.push('release-runner');
   return list;
 }
 
@@ -152,14 +140,8 @@ export function values(setup: Setup, manifest: Manifest) {
     BUN: bun,
     BUNDLE_ID: setup.bundleId ?? '',
     ENV: slug.toUpperCase(),
-    HOST: setup.host,
     MAC_CHECKOUT: setup.macCheckout ?? `src/github.com/${setup.repo}`,
     OWNER: setup.owner,
-    // GitHub's runners unless the repository variable names the Mac's.
-    RELEASE_RUNNER:
-      setup.runner === 'self-hosted'
-        ? `\${{ inputs.machine != 'github' && vars.${slug.toUpperCase()}_RUNS_ON || 'ubuntu-latest' }}`
-        : 'ubuntu-latest',
     REPO: setup.repo,
     SCOPE: scope,
     SLUG: slug,
@@ -251,14 +233,6 @@ const NEXT: Record<string, string[]> = {
   ],
   'ios-runner': [
     'On the Mac run `bun ios:runner install`, then start ios-ui.yml once by hand.',
-  ],
-  release: [
-    'Delete .github/workflows/database-migration.yml: production.yml migrates now, and two migrations must never run at once.',
-    'GitHub: the VERCEL_TOKEN secret and the VERCEL_ORG_ID and VERCEL_PROJECT_ID variables.',
-    'apps/web-app/vercel.json: set git.deploymentEnabled to {"**": false, "main": true} now (no previews), and `main` to false last, once the first run has migrated. That is the switch that hands deploys to the workflow.',
-  ],
-  'release-runner': [
-    "On the Mac run `bash scripts/release-runner/mac.sh install`, then, with the owner's go, the `gh variable set` line it prints (docs/agents/production.md).",
   ],
   schedules: [
     'Create the scheduled tasks from references/schedules.md, once the owner says yes. Run each one by hand first.',

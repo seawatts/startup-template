@@ -82,5 +82,5 @@ The receiver keeps a fixed number of an app's events and takes 20 requests a sec
 - Never log secrets, tokens, headers that carry them, or user content. Redact in the logger, not at each call site.
 
 ## Next.js setup
-- `instrumentation.ts` `register()` sets up error tracking and tracing for the server with `await import()`, so the SDKs don't load on every cold start before they're needed; `onRequestError` reports server render and route errors.
+- `instrumentation.ts` `register()` sets up error tracking and tracing for the server with `await import()`, so the SDKs don't load before they're needed; `onRequestError` reports server render and route errors.
 - The browser's events start once, in the root layout, after the page can be used.

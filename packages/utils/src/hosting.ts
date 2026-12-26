@@ -1,5 +1,5 @@
-// Where this process runs. Vercel and seacloud each say so in variables of
-// their own; nothing outside this file reads those to find out.
+// Where this process runs. Seacloud says so in variables of its own; nothing
+// outside this file reads those to find out.
 
 type Env = Record<string, string | undefined>;
 
@@ -10,13 +10,13 @@ type Env = Record<string, string | undefined>;
 export const building = (env: Env = process.env) =>
   env.NEXT_PHASE === 'phase-production-build';
 
-/** Real people use this server: not a preview, a laptop or a test. */
+/** Real people use this server: not a laptop or a test. */
 export const inProduction = (env: Env = process.env) =>
-  env.VERCEL_ENV === 'production' || Boolean(env.SEACLOUD_COMMIT);
+  Boolean(env.SEACLOUD_COMMIT);
 
 /** The commit this server was built from, short. */
 export const release = (env: Env = process.env) =>
-  (env.VERCEL_GIT_COMMIT_SHA || env.SEACLOUD_COMMIT)?.slice(0, 12);
+  env.SEACLOUD_COMMIT?.slice(0, 12);
 
 /**
  * The addresses people reach the app at. Behind a proxy a request's own URL

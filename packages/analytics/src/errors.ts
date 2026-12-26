@@ -1,5 +1,4 @@
 import { release } from '@seawatts/utils/hosting';
-import { waitUntil } from '@vercel/functions';
 import { exceptionWeight } from './exception-budget';
 import { canSendLogRecords, sampleRate, sendLogRecord } from './log-records';
 
@@ -92,7 +91,7 @@ export function reportServerError(
       type,
     }),
   );
-  const done = (async () => {
+  return (async () => {
     try {
       if (!sink && !canSendLogRecords()) return 'unconfigured' as const;
       const weight = exceptionWeight(fingerprint, now);
@@ -136,6 +135,4 @@ export function reportServerError(
       return 'failed' as const;
     }
   })();
-  waitUntil(done);
-  return done;
 }

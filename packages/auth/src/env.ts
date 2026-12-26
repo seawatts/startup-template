@@ -11,9 +11,6 @@ const given = {
   LOGIN_CLIENT_SECRET: process.env.LOGIN_CLIENT_SECRET,
   LOGIN_URL: process.env.LOGIN_URL,
   NODE_ENV: process.env.NODE_ENV,
-  VERCEL_ENV: process.env.VERCEL_ENV,
-  VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
-  VERCEL_URL: process.env.VERCEL_URL,
 };
 
 export const env = createEnv({
@@ -59,9 +56,5 @@ export const env = createEnv({
     NODE_ENV: z
       .enum(['development', 'production', 'test'])
       .default('development'),
-    // Vercel environment variables (automatically injected on Vercel)
-    VERCEL_ENV: z.enum(['development', 'preview', 'production']).optional(),
-    VERCEL_PROJECT_PRODUCTION_URL: z.string().optional(),
-    VERCEL_URL: z.string().optional(),
   },
 });

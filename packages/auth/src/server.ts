@@ -1,15 +1,8 @@
 import { betterAuth } from 'better-auth';
-import { lastLoginMethod, oAuthProxy, organization } from 'better-auth/plugins';
-import { env } from './env';
+import { lastLoginMethod, organization } from 'better-auth/plugins';
 import { sessionOptions } from './session-options';
 import { sharedLogin } from './shared-login';
 import { signInSource } from './sign-in-source';
-
-// Where a preview sends people through, because Google knows only the
-// production address. Without one each server signs people in itself.
-const productionURL = env.VERCEL_PROJECT_PRODUCTION_URL
-  ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
-  : undefined;
 
 export const auth = betterAuth({
   // Cookie, database, secret and session settings, shared with the
@@ -30,11 +23,6 @@ export const auth = betterAuth({
   // },
 
   plugins: [
-    // The shared service sends people straight back to each app's own address,
-    // so the proxy, which goes through the production one, stays out.
-    signInSource.shared
-      ? sharedLogin(signInSource.login)
-      : oAuthProxy({ productionURL }),
     lastLoginMethod({
       storeInDatabase: true,
     }),
@@ -45,10 +33,9 @@ export const auth = betterAuth({
       organizationLimit: 10,
       // `orgMembers.invite` (packages/api) sends the email, if the app sends any.
     }),
+    ...(signInSource.shared ? [sharedLogin(signInSource.login)] : []),
   ],
 
-  // The redirect address is left to the OAuth proxy; set `redirectURI` here
-  // only if Google Cloud Console needs it.
   socialProviders: signInSource.shared ? {} : { google: signInSource.google },
 
   // Trusted origins for CORS and the native app's deep links (scheme

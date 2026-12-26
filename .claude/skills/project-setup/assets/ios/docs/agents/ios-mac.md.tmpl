@@ -57,7 +57,7 @@ Every night `ios-nightly.yml` runs the whole suite on `main`, split over the lan
 
 A launchd agent on the Mac uploads `main` to internal TestFlight by itself (`scripts/ios-testflight-mac.ts`, installed with `bun ios:testflight install` from a separate clone at `~/{{MAC_CHECKOUT}}-release`).
 
-- It looks every ten minutes{{#IOS_RUNNER}}, and the release workflow wakes it as soon as an iPhone change merges{{/IOS_RUNNER}}. A push with no iPhone change uploads nothing.
+- It looks every ten minutes{{#IOS_RUNNER}}, and `testflight.yml` wakes it as soon as an iPhone change merges{{/IOS_RUNNER}}. A push with no iPhone change uploads nothing.
 - It runs as an Interactive process. As a background one, macOS slowed the same archive from about 4 minutes to as many as 25.
 - Each build gets a "What to Test" note written from what merged since the last one.
 - Once Apple approves a version it takes no more builds of it. The agent sees that and says to raise `MARKETING_VERSION` in `apps/ios/Config/Base.xcconfig`.

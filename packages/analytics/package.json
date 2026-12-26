@@ -2,7 +2,6 @@
   "dependencies": {
     "@seawatts/ui": "workspace:*",
     "@seawatts/utils": "workspace:*",
-    "@vercel/functions": "^3.11.3",
     "class-variance-authority": "0.7.1",
     "next": "catalog:",
     "react": "catalog:",

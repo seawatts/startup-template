@@ -9,7 +9,7 @@ import { join } from 'node:path';
 const ROOT = join(import.meta.dir, '../..');
 
 test("iPhone jobs run on the Mac's {{SLUG}}-ios runner, never a billed one", async () => {
-  for (const name of ['ios-ui.yml', 'ios-nightly.yml']) {
+  for (const name of ['ios-ui.yml', 'ios-nightly.yml', 'testflight.yml']) {
     const text = await Bun.file(join(ROOT, '.github/workflows', name)).text();
     const jobs = text.match(/^ {4}runs-on: .+$/gm) ?? [];
     expect(jobs.length).toBeGreaterThan(0);
@@ -85,7 +85,7 @@ test('one iPhone UI job runs every class it is given, from one build', () => {
 });
 
 // A push to main that changed apps/ios wakes the Mac's TestFlight agent
-// (scripts/release/wake-testflight.sh) and never fails the release.
+// (scripts/release/wake-testflight.sh) and never fails.
 const wake = (files: string[]) => {
   const dir = mkdtempSync(join(tmpdir(), '{{SLUG}}-wake-'));
   const git = (...args: string[]) =>
@@ -139,6 +139,6 @@ test('an iPhone change wakes the TestFlight agent, anything else does not', () =
   expect(wake(['apps/web-app/src/page.tsx'])).toBe('');
   expect(wake(['apps/ios/UITests/AppStoreShotsUITests.swift'])).toBe('');
   expect(
-    readFileSync(join(ROOT, '.github/workflows/production.yml'), 'utf8'),
+    readFileSync(join(ROOT, '.github/workflows/testflight.yml'), 'utf8'),
   ).toContain('bash scripts/release/wake-testflight.sh');
 });

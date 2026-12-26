@@ -1,5 +1,4 @@
 import { createEnv } from '@t3-oss/env-nextjs';
-import { vercel } from '@t3-oss/env-nextjs/presets-zod';
 import { z } from 'zod';
 
 // What the pages need. The server's settings are checked by the package that
@@ -12,7 +11,6 @@ export const env = createEnv({
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: z.string().optional(),
     NEXT_PUBLIC_WEBHOOK_BASE_URL: z.string().optional(),
   },
-  extends: [vercel()],
 
   runtimeEnv: {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,

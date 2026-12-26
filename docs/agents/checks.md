@@ -13,7 +13,7 @@ Run the smallest check that covers the change while you work, and the full set o
 | Formatting and lint | `bunx biome check --write <paths>` |
 | The build's functions load from their traced files | `bun run check:trace` in `apps/web-app`, after a build ([bun.md](bun.md#changing-the-hosted-runtime)) |
 | A screen's speed at production's round trip | `bun db:delay <port> 5 <database port> [open ms]`, then run the app against that port ([speed.md](speed.md#measure)) |
-| A deployment | `bun check:deploy <url>`: one request to every kind of function |
+| A deployment | `bun check:deploy <url>`: one request to every kind of route |
 | Everything, before a merge | `bun premerge` ([merging.md](merging.md)): format, `sdk:check`, the scripts tests, typecheck and the app tests on throwaway Postgres servers, skipping what already passed |
 
 - `bun typecheck` needs the generated Stripe billing ids. `bun typecheck:ci` builds them first; locally run `bun run build --filter @seawatts/stripe` once.

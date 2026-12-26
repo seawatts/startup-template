@@ -1,5 +1,3 @@
-import { waitUntil } from '@vercel/functions';
-
 // Events and errors leave the server as OpenTelemetry log records, the open
 // standard for them, to the address the host puts in the environment. On
 // seacloud that needs no key; without the address nothing is sent.
@@ -31,10 +29,7 @@ export function sendLogRecord(record: LogRecord): Promise<void> {
   if (!canSendLogRecords() || waiting.length >= mostWaiting)
     return Promise.resolve();
   waiting.push(encoded(record));
-  if (!sending) {
-    sending = sendSoon();
-    waitUntil(sending);
-  }
+  sending ??= sendSoon();
   return sending;
 }
 

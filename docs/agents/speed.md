@@ -19,7 +19,7 @@ A read costs about its serial round trips times the round-trip time, and a page 
 - Production is the judge: every procedure call records one content-free `procedure_timed` event with its path, milliseconds, statements, transactions, `waited_ms` and whether it answered ([observability.md](observability.md#database)). Local milliseconds say where to look; production says whether it worked.
 - Query count per load from the statement log ([database.md](database.md#measuring)).
 - Server code loaded per route: after a build, read `.next/server/**/*.nft.json`.
-- The host's request logs for cold starts and per-request time, a few days before and after a deploy.
+- Seacloud's request counts and times (`sc visit summary`), a few days before and after a deploy.
 
 ## Server cold start is code size
 
@@ -28,20 +28,18 @@ A read costs about its serial round trips times the round-trip time, and a page 
 - Read the session on the request path with a small session-only reader; the full auth instance (SSO, passkeys, OAuth providers) stays on the auth routes.
 - No schema registry on the database client; import each table from its file.
 - Keep the proxy (middleware) thin: a cookie check, not a database session lookup, and skip it for prefetches.
-- `instrumentation.ts` uses `await import()`, since static imports there run on every function's cold start.
+- `instrumentation.ts` uses `await import()`, since static imports there run at every start.
 - A package only a rare write needs (payments, email, PDFs, an AI SDK, HTML parsing, the whole public API contract) loads with `await import()` inside that write, never at the top of an area or of a helper its reads also import. A small constant, predicate, error class or input schema many files need lives in its own small file, so a read that needs one line does not load the module beside it. On a real app one list of operation names pulled a 1.2 MB contract into every admin's first screen (about 200 ms of a cold server); cutting that and four write-only packages took an administrator's first batch from 1,132 to 934 ms cold, and its code from 574 to 318 ms. `packages/api/tests/cold-start-graph.test.ts` names what each area must not load up front.
 - Measure a whole first screen on a fresh server, not one read: a production build, a fresh server per run, and the page's first batch as the browser sends it. One read hides the areas the rest of the batch loads.
-- If the host scales to zero, a scheduled ping that loads every API area and runs one `select 1` keeps the next person's first screen warm. Loading every area also catches circular imports that lazy loading hides. Load them one at a time with a turn of the event loop between (`warm-api.ts`): all at once holds the event loop for seconds on a fresh server, and a person's reads that land there wait behind it.
-- Reading the host's cold starts: the ping's own start is a cold start of the API function, and it loads every area, so it dominates the route's cold numbers. On a real app 68 of 74 cold starts in a week were the ping at about 5 s, and people met 6 at about 3.3 s. Group by request path and leave the ping out before calling it user latency.
 
 ## Fewer requests, sent sooner
 
-- Batch a screen's reads into one HTTP request. Ten parallel reads otherwise start ten cold instances.
+- Batch a screen's reads into one HTTP request. It checks the session once and costs one round trip.
 - One round of requests per page: the shell and the page send their reads together in the first batch, never the shell first and the page after it has answered.
 - Gate follow-up reads on data the shell already has, not on a third round trip.
 - Remember which reads a page made (per path, ids only, in `localStorage`) and send them from the HTML on the next load, before the JavaScript has loaded; on a first visit send the shell's reads. Badge counts wait until the page has settled.
-- Server-side prefetch (a server component with a hydration boundary) measured no faster than a static shell plus that boot script, and it turned the page into a dynamic function with cold starts.
-- Serve dynamic app paths (`/app/<tenant>/…`) from one prerendered shell with `beforeFiles` rewrites, so they come from the CDN. After a release the cold starts are then page functions no longer.
+- Server-side prefetch (a server component with a hydration boundary) measured no faster than a static shell plus that boot script, and it turned a static page into one rendered per request.
+- Serve dynamic app paths (`/app/<tenant>/…`) from one prerendered shell with `beforeFiles` rewrites, so they are served as static files.
 
 ## Fewer queries per request
 
@@ -61,7 +59,7 @@ A read costs about its serial round trips times the round-trip time, and a page 
 - A request's cost is its statement count and its serial awaits (a query that waits on the previous one), not its transaction wrappers. Cut statements per page, and collapse sibling lists one screen shows together into one read.
 - Never pool one transaction across a request's concurrent reads. It was tried on a real app: no time gained (138 ms to 151 ms on one page while transactions fell from 34 to 26) and the driver became unstable (`CONNECTION_CLOSED`, `CONNECT_TIMEOUT`).
 - Send a transaction's settings with its first reads (`inTransaction` does).
-- Keep connections warm between requests (the client's idle timeout), and put the app's functions in the database's region.
+- Keep the database beside the app; seacloud does.
 
 ## Admission inside a read
 
@@ -80,12 +78,12 @@ A helper takes its caller's transaction (`loadThingIn(tx)`) and does not open it
 
 ## Pool and pooler
 
-- Size the per-server pool to what the pooler allows (`DATABASE_POOL_MAX`) and do not queue in the app; the pooler queues. Keep warm connections open from the warm ping, and open them when the server starts ([Connections at startup](#connections-at-startup)).
+- Size the per-server pool to what the pooler allows (`DATABASE_POOL_MAX`) and do not queue in the app; the pooler queues. A server far from its database opens them when it starts ([Connections at startup](#connections-at-startup)).
 - Quick repeated reloads move the wait to the pooler: reads of two queries then take 300 to 500 ms. Fewer transactions per page is the fix, then pooler size.
 
 ## Connections at startup
 
-- A fresh server opens its connections when it starts: the module that serves `/api/rpc` calls `openConnectionsAtStart()` (`apps/web-app/src/server/warm-api.ts`), which sends a pool's worth of `select 1` per role, the same share the warm ping keeps open. Hosted servers only, and never during the build. Without it the first screen on a new server pays a handshake and password check per connection while it waits: measured through the delay proxy with a 250 ms open, four reads took about 720 ms cold and about 135 ms on a server that had opened its connections.
+- `apps/server` opens its connections when it starts (`openPools`, `packages/api/src/http/open-connections.ts`), for a database a network hop away: through the delay proxy with a 250 ms open, four reads took about 720 ms on a server that had not and about 135 ms on one that had. The web app doesn't: its database is beside it, where opening one takes milliseconds, and an idle connection would be a Postgres backend on a shared machine.
 - Measure it. `procedure_timed` carries `waited_ms`, the longest any of the call's transactions took to start (a free connection, or opening one, plus `begin`): a warm server starts one in a round trip, so a large number says the read stood in line, not that its queries were slow. A request during which the server opened connections logs one `rpc.connections` line with how many, the slowest, the most at once and the server's uptime (`packages/db/src/connection-opens.ts`, from the driver's `postgres:connect` diagnostics channel).
 
 ## No contention on reads

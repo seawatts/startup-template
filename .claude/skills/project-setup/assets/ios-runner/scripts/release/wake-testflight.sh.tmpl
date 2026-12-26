@@ -3,7 +3,8 @@
 # after a push to main that changed the iPhone app, so a merge reaches TestFlight
 # without waiting for the agent's next 10-minute pass. A pass already running
 # is left alone (kickstart without -k): it looks at main again when its upload
-# ends. The agent itself decides what to build. Never fails the release: a Mac without the agent just logs it.
+# ends. The agent itself decides what to build. Never fails: a Mac
+# without the agent just logs it.
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"

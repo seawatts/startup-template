@@ -58,9 +58,11 @@ export async function markdownToHTML(markdown: string) {
   return p.toString();
 }
 
+/** A post, or null when there is none by that name. */
 export async function getPost(slug: string) {
-  const filePath = path.join('content', `${slug}.mdx`);
-  const source = fs.readFileSync(filePath, 'utf-8');
+  const file = getMDXFiles('content').find((name) => name === `${slug}.mdx`);
+  if (!file) return null;
+  const source = fs.readFileSync(path.join('content', file), 'utf-8');
   const { content: rawContent, data: metadata } = parseFrontmatter(source);
   const content = await markdownToHTML(rawContent);
   const defaultImage = `${siteConfig.url}/og?title=${encodeURIComponent(
@@ -78,16 +80,11 @@ export async function getPost(slug: string) {
 
 async function getAllPosts(dir: string) {
   const mdxFiles = getMDXFiles(dir);
-  return Promise.all(
-    mdxFiles.map(async (file) => {
-      const slug = path.basename(file, path.extname(file));
-      const { metadata, source } = await getPost(slug);
-      return {
-        ...metadata,
-        slug,
-        source,
-      };
-    }),
+  const posts = await Promise.all(
+    mdxFiles.map((file) => getPost(path.basename(file, path.extname(file)))),
+  );
+  return posts.flatMap((post) =>
+    post ? [{ ...post.metadata, slug: post.slug, source: post.source }] : [],
   );
 }
 

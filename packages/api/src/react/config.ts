@@ -8,7 +8,6 @@ export const getBaseUrl = (baseUrl?: string) => {
   const location = (globalThis as { location?: { origin?: string } }).location;
   if (location?.origin) return location.origin;
   if (env.NEXT_PUBLIC_APP_URL) return env.NEXT_PUBLIC_APP_URL;
-  if (env.VERCEL_URL) return `https://${env.VERCEL_URL}`;
   return `http://localhost:${process.env.PORT ?? 3000}`;
 };
 

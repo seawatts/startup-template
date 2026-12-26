@@ -19,14 +19,7 @@ import { signInSource } from './sign-in-source';
 // A setting that changes the cookie, the session row or a session/user
 // field belongs here, never in only one of the two.
 
-// Priority: BETTER_AUTH_URL > Vercel env vars > localhost
-export const baseUrl =
-  env.BETTER_AUTH_URL ??
-  (env.VERCEL_ENV === 'production'
-    ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : env.VERCEL_ENV === 'preview'
-      ? `https://${env.VERCEL_URL}`
-      : 'http://localhost:3000');
+export const baseUrl = env.BETTER_AUTH_URL ?? 'http://localhost:3000';
 
 const idPrefixes: Record<string, string> = {
   account: 'acc',
