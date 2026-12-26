@@ -5,7 +5,7 @@ For a product with payments, email, organizations, an iPhone app or a browser ex
 The link comes first. Build the product after that.
 
 1. Choose the name: 2 to 30 lowercase letters, digits and single hyphens. It becomes the address and the database schema.
-2. `sc project create <name>` with the repository it will have. That refuses a name that can't be used while there is nothing to clean up.
+2. `sc project create <name> --repository <owner>/<name>`, before the repository exists. That refuses a name that can't be used while there is nothing to clean up.
 3. Make the copy, from an up-to-date checkout of the template:
 
    ```sh
@@ -15,8 +15,8 @@ The link comes first. Build the product after that.
 
    It copies every file, writes the app's name, schema, address and repository where the template had its own, and installs the packages. Applied migrations change too, which is only right because this app's database is still empty.
 4. Commit, make the repository private on GitHub, and push the first commit to `main`. The template itself is public; an app is not.
-5. `sc deploy create <commit>`, then `sc deploy show` until it is `live`. Seacloud makes the database, the logins, sign-in, the cron key and the events address. There is nothing to fill in ([hosting.md](hosting.md)).
-6. New apps are private: take a pass with `sc access pass`, see that `/api/health` answers 200, and give the owner the link.
+5. `sc deploy create <commit> --project <name>`, then `sc deploy list --project <name>` until it is `live`. Seacloud makes the database, the logins, sign-in, the cron key and the events address. There is nothing to fill in ([hosting.md](hosting.md)).
+6. New apps are private: take a pass with `sc access pass <name>`, see that `/api/health` answers 200, and give the owner the link.
 7. Keys of other services, when the app first needs them ([secrets.md](secrets.md)).
 8. The project's rules, checks and schedules: the [project-setup skill](../../.claude/skills/project-setup/SKILL.md).
 
