@@ -1,0 +1,39 @@
+// A simulator whose wallpaper program crashes and starts again without end,
+// because the wallpapers it saved are damaged. Tests still pass on it, but the
+// Mac shows a "PosterBoard quit unexpectedly" window for every crash, and only
+// an erased or a new simulator is free of it.
+import { spawnSync } from 'node:child_process';
+
+/** How far back to look, so that the log is read in seconds. */
+const LOOK_BACK_MIN = 10;
+/**
+ * Starts within that time that mean a loop. A healthy simulator starts the
+ * program once; a damaged one did nine times a minute.
+ */
+export const LOOPING_STARTS = 4;
+
+/** Whether PosterBoard starts over and over, from the simulator's own log.
+ * Only since the simulator itself last started, which gives `launchd_sim` a
+ * new number: several short runs in a row each start PosterBoard once. */
+export function isLooping(log: string) {
+  const boots = log
+    .split('\n')
+    .filter((line) => line.includes('Successfully spawned PosterBoard['))
+    .map((line) => /launchd_sim\[(\d+)/.exec(line)?.[1]);
+  return boots.filter((b) => b === boots.at(-1)).length >= LOOPING_STARTS;
+}
+
+/** Asks the simulator `udid`, which has to be on. Undefined if it doesn't answer. */
+export function wallpaperLoops(udid: string): boolean | undefined {
+  const { status, stdout } = spawnSync(
+    'xcrun',
+    [
+      ...['simctl', 'spawn', udid, 'log', 'show'],
+      ...['--last', `${LOOK_BACK_MIN}m`, '--style', 'compact'],
+      '--predicate',
+      'process == "launchd_sim" AND eventMessage CONTAINS "spawned PosterBoard"',
+    ],
+    { encoding: 'utf8', timeout: 60_000 },
+  );
+  return status === 0 ? isLooping(stdout) : undefined;
+}

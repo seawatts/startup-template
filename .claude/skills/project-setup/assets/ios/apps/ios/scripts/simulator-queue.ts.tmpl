@@ -33,6 +33,7 @@ import {
 import { availableParallelism, homedir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { takeSlot, waitTurn } from '../../../scripts/mac-slots';
+import { wallpaperLoops } from './looping-simulator';
 
 /** Where the lane locks, the lane checkouts and the run log live. */
 export const QUEUE_DIR =
@@ -252,10 +253,30 @@ export function queueDevice(type: string): string | null {
   return udid;
 }
 
-/** Shuts down only the queue's own simulators. */
-export function shutdownOwned(): void {
-  for (const udid of owned)
+/**
+ * Shuts down only the queue's own simulators. With `check`, one whose
+ * wallpaper program crashed over and over is erased too, so that the lane's
+ * next run finds it like new; it never holds anything but test data.
+ */
+export function shutdownOwned(check = false): void {
+  // Only one that is still on can be asked: xcodebuild shuts down a simulator
+  // it started itself, so ios.ts starts the iPhone before its tests.
+  const on = new Set(check ? booted().map((d) => d.udid) : []);
+  for (const udid of owned) {
+    const loops = on.has(udid) ? wallpaperLoops(udid) : false;
     spawnSync('xcrun', ['simctl', 'shutdown', udid], { stdio: 'ignore' });
+    if (loops === undefined)
+      console.warn(
+        `The log of the queue's simulator ${udid} could not be read, so it was not checked for a wallpaper program that keeps crashing.`,
+      );
+    if (!loops) continue;
+    const erased = spawnSync('xcrun', ['simctl', 'erase', udid], {
+      stdio: 'ignore',
+    }).status;
+    console.warn(
+      `The queue's simulator ${udid} crashed its wallpaper program over and over, ${erased === 0 ? 'so it was erased' : 'and could not be erased'}.`,
+    );
+  }
 }
 
 /** Booted simulators, as simctl lists them. */
@@ -609,7 +630,8 @@ export async function acquire(
   const release = (code: number) => {
     if (released) return;
     released = true;
-    if (!options.keepBooted) shutdownOwned();
+    // A run that was stopped (130) ends at once, without the look at the log.
+    if (!options.keepBooted) shutdownOwned(code !== 130);
     if (readHolder(lock)?.pid === process.pid)
       rmSync(lock, { force: true, recursive: true });
     appendRun(
