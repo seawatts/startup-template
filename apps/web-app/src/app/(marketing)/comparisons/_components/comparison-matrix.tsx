@@ -90,7 +90,7 @@ export function ComparisonMatrix({ comparisonMatrix }: ComparisonMatrixProps) {
                 <th className="text-left p-4 font-medium text-muted-foreground">
                   Feature
                 </th>
-                <th className="text-center p-4 font-medium text-secondary">
+                <th className="text-center p-4 font-medium text-primary">
                   Seawatts
                 </th>
                 <th className="text-center p-4 font-medium text-muted-foreground">

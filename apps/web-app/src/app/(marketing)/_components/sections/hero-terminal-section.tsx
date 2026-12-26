@@ -22,8 +22,8 @@ const mockRows = [
     event: 'message.created',
     expires: {
       bold: true,
-      color: 'text-secondary',
-      icon: <Clock className="size-4 text-secondary" />,
+      color: 'text-primary',
+      icon: <Clock className="size-4 text-primary" />,
       label: '5 minutes',
     },
     from: 'Slack',
@@ -37,8 +37,8 @@ const mockRows = [
     event: 'message.created',
     expires: {
       bold: true,
-      color: 'text-secondary',
-      icon: <Clock className="size-4 text-secondary" />,
+      color: 'text-primary',
+      icon: <Clock className="size-4 text-primary" />,
       label: '5 minutes',
     },
     from: 'Discord',
@@ -227,7 +227,7 @@ export function HeroTerminalSection() {
                     {row.event}
                   </TableCell>
                   <TableCell
-                    className={`font-mono text-sm ${row.code === 500 ? 'text-destructive font-bold' : row.code === 200 ? 'text-secondary font-bold' : 'text-muted-foreground'}`}
+                    className={`font-mono text-sm ${row.code === 500 ? 'text-destructive font-bold' : row.code === 200 ? 'text-primary font-bold' : 'text-muted-foreground'}`}
                   >
                     {row.code}
                   </TableCell>

@@ -93,7 +93,7 @@ export function FirstBentoAnimation() {
                   <div className="col-span-1">{event.from}</div>
                   <div className="col-span-2">{event.to}</div>
                   <div
-                    className={`col-span-1 font-bold text-right ${event.code === 200 ? 'text-secondary' : event.code === 500 ? 'text-destructive' : 'text-muted-foreground'}`}
+                    className={`col-span-1 font-bold text-right ${event.code === 200 ? 'text-primary' : event.code === 500 ? 'text-destructive' : 'text-muted-foreground'}`}
                   >
                     {event.code}
                   </div>
