@@ -9,10 +9,10 @@ import { NuqsAdapter } from 'nuqs/adapters/next/app';
 
 import '@seawatts/ui/globals.css';
 
-import { AnalyticsProviders } from '@seawatts/analytics/providers';
 import { ORPCReactProvider } from '@seawatts/api/react/react';
 import { Suspense } from 'react';
 import { BillingProvider } from '~/components/billing-provider';
+import { BrowserEvents } from '~/components/browser-events';
 import { siteUrl } from './(marketing)/_lib/site-url';
 
 export const metadata: Metadata = {
@@ -58,12 +58,11 @@ export default function RootLayout(props: { children: React.ReactNode }) {
           <NuqsAdapter>
             <ORPCReactProvider>
               <Suspense>
-                <AnalyticsProviders identifyUser>
-                  <BillingProvider>
-                    {props.children}
-                    <Toaster />
-                  </BillingProvider>
-                </AnalyticsProviders>
+                <BrowserEvents />
+                <BillingProvider>
+                  {props.children}
+                  <Toaster />
+                </BillingProvider>
               </Suspense>
             </ORPCReactProvider>
           </NuqsAdapter>

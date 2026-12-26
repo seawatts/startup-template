@@ -1,5 +1,6 @@
 'use client';
 
+import { captureBrowserEvent } from '@seawatts/analytics/browser-event';
 import { MetricButton } from '@seawatts/analytics/components';
 import {
   useActiveOrganization,
@@ -16,7 +17,6 @@ import { Icons } from '@seawatts/ui/custom/icons';
 import { cn } from '@seawatts/ui/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@seawatts/ui/popover';
 import { ChevronsUpDown } from 'lucide-react';
-import posthog from 'posthog-js';
 import React from 'react';
 
 interface OrgSelectorProps {
@@ -73,7 +73,7 @@ export function OrgSelector({ onSelect }: OrgSelectorProps) {
     }
   }, [open]);
 
-  const handleOrgSelect = async (orgId: string, orgName: string) => {
+  const handleOrgSelect = async (orgId: string) => {
     setValue(orgId);
     setInput('');
     setOpen(false);
@@ -87,10 +87,7 @@ export function OrgSelector({ onSelect }: OrgSelectorProps) {
 
     onSelect?.(orgId);
 
-    posthog.capture('cli_org_selected', {
-      orgId: orgId,
-      orgName: orgName,
-    });
+    captureBrowserEvent('cli_organization_selected');
   };
 
   return (
@@ -125,7 +122,7 @@ export function OrgSelector({ onSelect }: OrgSelectorProps) {
                 <CommandItem
                   key={org.id}
                   keywords={[org.name]}
-                  onSelect={() => handleOrgSelect(org.id, org.name)}
+                  onSelect={() => handleOrgSelect(org.id)}
                   value={org.id}
                 >
                   {org.name}

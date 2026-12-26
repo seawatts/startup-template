@@ -17,6 +17,7 @@ export const sessionOnly: Record<string, string> = {
   'apiKeyUsage.create': 'Recorded by the API itself on every call.',
   'apiKeyUsage.delete': 'Usage records are an audit trail.',
   'auth.createAuthCode': 'Part of signing a device in.',
+  'auth.eventsPerson': "The app's own pages ask it before they send events.",
   'auth.exchangeAuthCode': 'Part of signing a device in.',
   'auth.signInMethods': 'The sign-in screens ask which buttons to show.',
   'auth.syncFromProduction': 'Development helper for the mobile app.',

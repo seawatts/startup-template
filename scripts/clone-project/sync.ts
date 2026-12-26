@@ -5,12 +5,10 @@
  */
 
 import { exportInfisicalSecrets, importInfisicalSecrets } from './infisical';
-import { getPostHogProjectSecrets, selectPostHogProject } from './posthog';
 import {
   ENVIRONMENTS,
   type Environment,
   type FetchedSecrets,
-  type PostHogRegion,
   SERVICE_MANUAL_SECRETS,
   type SecretInfo,
   type SyncService,
@@ -26,10 +24,6 @@ export interface SyncOptions {
   targetProjectId: string;
   /** Services to sync */
   services: SyncService[];
-  /** PostHog API key (required if syncing PostHog) */
-  posthogApiKey?: string;
-  /** PostHog region */
-  posthogRegion?: PostHogRegion;
   /** Skip interactive prompts */
   noInteractive?: boolean;
   /** Preview changes without applying */
@@ -79,37 +73,6 @@ export async function promptForManualSecrets(
 // ============================================================================
 // Service-Specific Sync Functions
 // ============================================================================
-
-/**
- * Sync PostHog secrets
- */
-export async function syncPostHog(
-  personalApiKey: string,
-  region: PostHogRegion,
-  noInteractive?: boolean,
-): Promise<FetchedSecrets> {
-  // Select project
-  const { project } = await selectPostHogProject(
-    personalApiKey,
-    region,
-    noInteractive,
-  );
-
-  // Get secrets
-  const secrets = getPostHogProjectSecrets(project, region);
-
-  // Also include the personal API key
-  const allSecrets = {
-    ...secrets.secrets,
-    POSTHOG_PERSONAL_API_KEY: personalApiKey,
-  };
-
-  return {
-    dev: allSecrets,
-    production: allSecrets,
-    service: 'posthog',
-  };
-}
 
 /**
  * Sync Vercel secrets (all manual)
@@ -235,25 +198,8 @@ export function filterSecrets(
  */
 export async function fetchServiceSecrets(
   service: SyncService,
-  options: {
-    posthogApiKey?: string;
-    posthogRegion?: PostHogRegion;
-    noInteractive?: boolean;
-  },
 ): Promise<FetchedSecrets> {
   switch (service) {
-    case 'posthog':
-      if (!options.posthogApiKey) {
-        throw new Error(
-          'PostHog personal API key is required to sync PostHog secrets',
-        );
-      }
-      return syncPostHog(
-        options.posthogApiKey,
-        options.posthogRegion || 'us',
-        options.noInteractive,
-      );
-
     case 'vercel':
       return syncVercel();
   }
@@ -343,27 +289,7 @@ export async function syncSecretsToInfisical(
 
     try {
       // Check for existing credentials based on service
-      if (service === 'posthog') {
-        const existingApiKey =
-          options.posthogApiKey ||
-          existingSecretsMap.get('POSTHOG_PERSONAL_API_KEY');
-        if (existingApiKey) {
-          p.log.success('Using existing PostHog API key');
-          const fetched = await fetchServiceSecrets(service, {
-            noInteractive: options.noInteractive,
-            posthogApiKey: existingApiKey,
-            posthogRegion: options.posthogRegion,
-          });
-          allFetched.push(fetched);
-        } else {
-          const fetched = await fetchServiceSecrets(service, {
-            noInteractive: options.noInteractive,
-            posthogApiKey: options.posthogApiKey,
-            posthogRegion: options.posthogRegion,
-          });
-          allFetched.push(fetched);
-        }
-      } else if (service === 'vercel') {
+      if (service === 'vercel') {
         // Check if Vercel credentials exist
         const existingToken = existingSecretsMap.get('VERCEL_TOKEN');
         const existingTurboTeam = existingSecretsMap.get('TURBO_TEAM');
@@ -387,9 +313,7 @@ export async function syncSecretsToInfisical(
             service: 'vercel',
           });
         } else {
-          const fetched = await fetchServiceSecrets(service, {
-            noInteractive: options.noInteractive,
-          });
+          const fetched = await fetchServiceSecrets(service);
           allFetched.push(fetched);
         }
       }

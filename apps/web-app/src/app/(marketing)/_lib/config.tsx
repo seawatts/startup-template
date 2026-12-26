@@ -213,7 +213,7 @@ export const siteConfig = {
       },
       {
         answer:
-          'The template includes authentication (Better Auth), payments (Stripe integration), analytics (PostHog), email (Resend), database (Drizzle ORM on Postgres), and more. Everything is set up and ready to use, so you can focus on building your product features instead of infrastructure.',
+          'The template includes authentication (Better Auth), payments (Stripe integration), analytics, email (Resend), database (Drizzle ORM on Postgres), and more. Everything is set up and ready to use, so you can focus on building your product features instead of infrastructure.',
         id: 4,
         question: 'What features are included?',
       },

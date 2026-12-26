@@ -20,7 +20,6 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@seawatts/ui/tooltip';
 import { IconEye, IconEyeOff, IconPencil } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import posthog from 'posthog-js';
 import { useState } from 'react';
 import { maskApiKey } from '~/lib/mask-api-key';
 import { DeleteApiKeyDialog } from './delete-api-key-dialog';
@@ -88,12 +87,6 @@ export function ApiKeysTable() {
   }) => {
     const trimmedName = newName.trim();
     if (trimmedName && trimmedName !== '' && trimmedName !== oldName) {
-      // Track the API key name update
-      posthog.capture('api_keys_name_updated', {
-        api_key_id: apiKeyId,
-        new_name: trimmedName,
-        old_name: oldName,
-      });
       updateApiKey.mutate({ id: apiKeyId, name: trimmedName });
       toast.success('API key name updated');
     }

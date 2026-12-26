@@ -1,6 +1,6 @@
 import { debug, defaultLogger } from '@seawatts/logger';
 import { useCliStore } from '../../stores/cli-store';
-import { capture, captureException, shutdown } from '../posthog';
+import { eventsSent, sendFailure } from '../events';
 
 const log = debug('seawatts:cli:process');
 
@@ -26,14 +26,6 @@ export function setupProcessHandlers(): void {
     log(`Received ${signal} signal, starting cleanup...`);
 
     try {
-      // Capture shutdown event first in case other operations fail
-      capture({
-        event: 'cli_shutdown',
-        properties: {
-          exitType: signal,
-        },
-      });
-
       // Run cleanup operations
       await cleanup();
 
@@ -63,7 +55,7 @@ export function setupProcessHandlers(): void {
   process.on('SIGTERM', () => signalHandler('SIGTERM'));
   process.on('uncaughtException', (e) => {
     log('Uncaught exception:', e.stack);
-    captureException(e);
+    sendFailure(e);
     void handleTermination('SIGINT');
   });
 }
@@ -86,8 +78,8 @@ export async function cleanup() {
   log('Resetting stores...');
   useCliStore.getState().reset();
 
-  log('Shutting down posthog...');
-  await shutdown();
+  log('Sending the last events...');
+  await eventsSent();
 
   // Destroy logger to flush remaining logs
   log('Destroying logger...');

@@ -106,11 +106,8 @@ export function OnboardingSuccessContent() {
                   >
                     <MetricLink
                       href={redirectTo ?? '/app/dashboard'}
+                      location="onboarding"
                       metric="onboarding_complete_setup_clicked"
-                      properties={{
-                        destination: redirectTo ?? '/app/dashboard',
-                        location: 'onboarding',
-                      }}
                     >
                       {!webhookUrl
                         ? 'Go to Dashboard'
@@ -162,11 +159,8 @@ export function OnboardingSuccessContent() {
                   <Button asChild variant="secondary">
                     <MetricLink
                       href={redirectTo ?? '/app/dashboard'}
+                      location="onboarding"
                       metric="onboarding_manual_setup_clicked"
-                      properties={{
-                        destination: redirectTo ?? '/app/dashboard',
-                        location: 'onboarding',
-                      }}
                     >
                       Go to Dashboard
                     </MetricLink>

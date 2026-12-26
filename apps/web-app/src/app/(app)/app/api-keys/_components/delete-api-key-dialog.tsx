@@ -16,7 +16,6 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@seawatts/ui/tooltip';
 import { IconLoader2, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import posthog from 'posthog-js';
 import { useState } from 'react';
 
 interface DeleteApiKeyDialogProps {
@@ -53,12 +52,6 @@ export function DeleteApiKeyDialog({
   };
 
   const handleConfirmDelete = () => {
-    // Track the API key deletion
-    posthog.capture('api_keys_deleted', {
-      api_key_id: apiKeyId,
-      api_key_name: apiKeyName,
-    });
-
     setDeleting(true);
     deleteApiKey.mutate({ id: apiKeyId });
   };

@@ -104,7 +104,6 @@
     "@biomejs/biome",
     "@scarf/scarf",
     "@tailwindcss/oxide",
-    "@vercel/speed-insights",
     "browser-tabs-lock",
     "bufferutil",
     "bun",

@@ -24,12 +24,6 @@
   "icons": {
     "library": "lucide"
   },
-  "integrations": {
-    "posthog": {
-      "apiHost": "https://us.api.posthog.com",
-      "apiKey": "phc_KaX5gqla4Oco74fZowSXJ4nfoDG4TqhXRyIHr3TExcG"
-    }
-  },
   "logo": {
     "dark": "/logo/logo-dark.svg",
     "light": "/logo/logo-light.svg"

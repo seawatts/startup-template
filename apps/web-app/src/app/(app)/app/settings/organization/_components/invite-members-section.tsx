@@ -173,11 +173,9 @@ export function InviteMembersSection() {
           <Entitled entitlement="unlimited_developers">
             <MetricButton
               disabled={isInviting || !email.trim()}
+              location="invite_members_section"
               metric="invite_members_section_invite_clicked"
               onClick={handleInvite}
-              properties={{
-                location: 'invite_members_section',
-              }}
             >
               {isInviting ? 'Sending...' : 'Invite'}
             </MetricButton>
@@ -186,11 +184,8 @@ export function InviteMembersSection() {
             <Button asChild>
               <MetricLink
                 href="/app/settings/billing"
+                location="invite_members_section"
                 metric="invite_members_section_upgrade_clicked"
-                properties={{
-                  destination: '/app/settings/billing',
-                  location: 'invite_members_section',
-                }}
               >
                 Upgrade to invite members
               </MetricLink>
@@ -224,13 +219,11 @@ export function InviteMembersSection() {
                   <div className="flex items-center gap-2">
                     <MetricButton
                       disabled={isRevokingInvitation}
+                      location="invite_members_section"
                       metric="invite_members_section_revoke_clicked"
                       onClick={() =>
                         handleRevokeInvitation(invitation.id, invitation.email)
                       }
-                      properties={{
-                        location: 'invite_members_section',
-                      }}
                       size="sm"
                       variant="destructive"
                     >

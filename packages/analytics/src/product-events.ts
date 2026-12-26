@@ -12,13 +12,19 @@ export const productEvents = {
   api_key_updated: ['expiry_changed', 'active'],
   // Browser-only moments (captureBrowserEvent).
   api_key_visibility_toggled: ['visible'],
+  billing_cycle_changed: ['cycle'],
   billing_portal_opened: [],
   checkout_started: [],
+  cli_login_finished: ['editor'],
+  cli_login_started: [],
+  cli_organization_selected: [],
   // AI apps connected over OAuth (packages/api services/connected-apps.ts).
   connected_app_allowed: [],
   connected_app_connected: [],
   connected_app_disconnected: ['reason'],
   connected_app_token_refused: ['grant_type', 'error'],
+  // A button or link that names itself (MetricButton, MetricLink).
+  control_clicked: ['control', 'location'],
   link_created: ['custom_code'],
   link_deleted: [],
   link_updated: ['active'],
@@ -29,6 +35,8 @@ export const productEvents = {
   organization_deleted: [],
   organization_left: [],
   organization_renamed: [],
+  // One per page a person sees, also when no request was needed for it.
+  page_viewed: [],
   // One per API procedure call: where server time and database work go.
   // `waited_ms` is the longest any of its transactions waited to start.
   procedure_timed: [
@@ -39,6 +47,9 @@ export const productEvents = {
     'waited_ms',
     'ok',
   ],
+  // A screen gave way to the error page. The digest is in the server's log.
+  screen_failed: ['type', 'digest'],
+  signed_out: [],
   subscription_canceled: [],
   subscription_reactivated: [],
   // One per inbound webhook delivery, ignored and refused ones included, so

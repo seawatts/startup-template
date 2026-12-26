@@ -69,8 +69,8 @@ bun dev:next          # Web app only
 - **API** (`packages/api`): oRPC router with end-to-end type safety
 - **Database** (`packages/db`): Drizzle ORM on Postgres
 - **UI** (`packages/ui`): shadcn/ui components shared across apps
-- **AI** (`packages/ai`): AI SDK models through OpenRouter, traced to PostHog (`docs/agents/ai.md`)
-- **Analytics** (`packages/analytics`): PostHog integration
+- **AI** (`packages/ai`): AI SDK models through OpenRouter, each call recorded without its content (`docs/agents/ai.md`)
+- **Analytics** (`packages/analytics`): product events and errors, sent to the host as OpenTelemetry log records
 - **Payments** (`packages/stripe`): Stripe integration
 - **Email** (`packages/email`): Resend email service
 - **State** (`packages/zustand`): Global state management

@@ -4,7 +4,6 @@ import open from 'open';
 import type { FC } from 'react';
 import { createStore } from 'zustand';
 import type { AppRoutePath } from '~/app/routes';
-import { capture } from '../lib/posthog';
 
 const log = debug('seawatts:cli:router-store');
 
@@ -92,17 +91,8 @@ const store = createStore<RouterStore>()((set, get) => ({
     return get().history.length > 0;
   },
   goBack: () => {
-    const { currentPath, history } = get();
+    const { history } = get();
     if (history.length === 0) return;
-
-    capture({
-      event: 'back_button_pressed',
-      properties: {
-        historyLength: history.length,
-        path: currentPath,
-        previousPath: history.at(-1),
-      },
-    });
 
     const previousPath = history.at(-1);
     if (!previousPath) return;
@@ -132,15 +122,6 @@ const store = createStore<RouterStore>()((set, get) => ({
       fromPath: currentPath,
       history,
       toPath: path,
-    });
-
-    capture({
-      event: 'navigation',
-      properties: {
-        fromPath: currentPath,
-        historyLength: history.length,
-        toPath: path,
-      },
     });
 
     if (route?.url) {

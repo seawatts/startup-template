@@ -1,5 +1,5 @@
 import { debug } from '@seawatts/logger';
-import { capture, captureException } from '../posthog';
+import { sendFailure } from '../events';
 
 const log = debug('seawatts:cli:auth-errors');
 
@@ -16,15 +16,7 @@ export class AuthError extends Error {
 
   logAndCapture(): void {
     log('Auth error', this);
-    captureException(this);
-    capture({
-      event: `auth_error_${this.code}`,
-      properties: {
-        error: this.message,
-        ...this.details,
-        cause: this.cause instanceof Error ? this.cause.message : undefined,
-      },
-    });
+    sendFailure(this, this.code);
   }
 }
 

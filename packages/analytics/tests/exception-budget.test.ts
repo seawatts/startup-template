@@ -1,5 +1,9 @@
 import { afterEach, expect, test } from 'bun:test';
-import { reportServerError, sendServerErrorsTo } from '../src/errors';
+import {
+  reportServerError,
+  type SentError,
+  sendServerErrorsTo,
+} from '../src/errors';
 import {
   exceptionBudget,
   exceptionWeight,
@@ -113,7 +117,7 @@ test('a day like a database overload costs a few hundred events per server and s
 });
 
 test('a reported error is logged always, sent with its group and sample_rate, and skipped past the budget', async () => {
-  const sent: { properties: Record<string, unknown> }[] = [];
+  const sent: SentError[] = [];
   const lines: string[] = [];
   const log = console.error;
   console.error = (line: string) => lines.push(line);
@@ -123,7 +127,9 @@ test('a reported error is logged always, sent with its group and sample_rate, an
     for (let i = 0; i < fullPerHour + overflowEvery; i += 1)
       results.push(
         await reportServerError(
-          new TypeError('secret text stays out'),
+          new TypeError(
+            'No "secret text" here for secret@example.com\nparams: secret',
+          ),
           { area: 'cron.schedules', code: 'RECONCILE_FAILED' },
           hour,
         ),
@@ -143,12 +149,16 @@ test('a reported error is logged always, sent with its group and sample_rate, an
     area: 'cron.schedules',
     code: 'RECONCILE_FAILED',
     event: 'server.error',
+    message: 'No … here for …',
     service: 'web',
     type: 'TypeError',
   });
-  expect(sent[0]?.properties.$exception_fingerprint).toBe(
+  expect(sent[0]?.fingerprint).toBe(
     'web:cron.schedules:TypeError:RECONCILE_FAILED',
   );
-  expect(sent.at(-1)?.properties.sample_rate).toBe(overflowEvery);
-  expect(lines.join('')).not.toContain('secret');
+  expect(sent.at(-1)?.weight).toBe(overflowEvery);
+  expect(sent[0]?.message).toBe('No … here for …');
+  expect(sent[0]?.stack).toStartWith('    at ');
+  // Neither the line nor what is sent holds a person's words.
+  expect(lines.join('') + JSON.stringify(sent)).not.toContain('secret');
 });

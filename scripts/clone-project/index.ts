@@ -2,7 +2,7 @@
 /**
  * Clone Project Script
  *
- * Creates new Infisical, PostHog, and Vercel projects, then clones all
+ * Creates new Infisical and Vercel projects, then clones all
  * Infisical secrets from an existing project to a new one.
  *
  * Usage:
@@ -44,19 +44,8 @@ import {
   listVercelConnections,
   mapToVercelEnv,
 } from './infisical-sync';
-import {
-  createPostHogProject,
-  getOrCreatePostHogOrg,
-  getPostHogApiUrl,
-  getPostHogHost,
-} from './posthog';
 import { promptForSecretSelection } from './sync';
-import {
-  ENVIRONMENTS,
-  type Environment,
-  type PostHogRegion,
-  type SecretInfo,
-} from './types';
+import { ENVIRONMENTS, type Environment, type SecretInfo } from './types';
 import {
   generateSecurePassword,
   isVerbose,
@@ -74,15 +63,12 @@ import {
 // Types
 // ============================================================================
 
-const ALL_SERVICES = ['infisical', 'posthog', 'vercel', 'github'] as const;
+const ALL_SERVICES = ['infisical', 'vercel', 'github'] as const;
 type Service = (typeof ALL_SERVICES)[number];
 
 interface CliOptions {
   projectName?: string;
   infisicalOrgId?: string;
-  posthogOrgId?: string;
-  posthogOrgName?: string;
-  posthogRegion: PostHogRegion;
   vercelTeamId?: string;
   vercelTeamSlug?: string;
   dryRun: boolean;
@@ -94,7 +80,6 @@ interface CliOptions {
 interface SetupResult {
   gitRepo?: string;
   sourceProjectId?: string;
-  posthogPersonalApiKey?: string;
   vercelToken?: string;
   infisicalToken?: string;
   infisicalOrgId?: string;
@@ -102,7 +87,6 @@ interface SetupResult {
 
 interface CreatedResources {
   infisicalProjectId?: string;
-  posthogApiKey?: string;
   vercelProjectId?: string;
   vercelTeamId?: string;
   betterAuthSecret: string;
@@ -115,7 +99,7 @@ interface CreatedResources {
 const HELP_TEXT = `
 Clone Project Script
 
-Creates new Infisical, PostHog, and Vercel projects and clones secrets.
+Creates new Infisical and Vercel projects and clones secrets.
 
 If run from outside a git repository:
   - Creates a new GitHub repo from seawatts/startup-template
@@ -128,7 +112,7 @@ If run from within a git repository:
 Prerequisites:
   - Run 'infisical login' to authenticate with Infisical
   - Run 'gh auth login' to authenticate with GitHub (if creating new repo)
-  - Source project must have POSTHOG_PERSONAL_API_KEY and VERCEL_TOKEN secrets
+  - Source project must have a VERCEL_TOKEN secret
 
 Usage:
   bun scripts/clone-project.ts [--project-name <name>]
@@ -136,11 +120,8 @@ Usage:
 Options:
   --project-name <name>       Name for all new projects (will prompt if not provided)
   --services <list>           Comma-separated list of services to create
-                              Available: infisical,posthog,vercel,github
+                              Available: infisical,vercel,github
   --infisical-org-id <id>     Use specific Infisical org
-  --posthog-org-id <id>       Use existing PostHog org
-  --posthog-org-name <name>   Name for new PostHog org
-  --posthog-region <us|eu>    PostHog region (default: us)
   --vercel-team-id <id>       Vercel team ID
   --vercel-team-slug <slug>   Vercel team slug
   --dry-run                   Preview changes without applying
@@ -157,9 +138,6 @@ function parseCliOptions(): CliOptions {
       help: { default: false, type: 'boolean' },
       'infisical-org-id': { type: 'string' },
       'no-interactive': { default: false, type: 'boolean' },
-      'posthog-org-id': { type: 'string' },
-      'posthog-org-name': { type: 'string' },
-      'posthog-region': { type: 'string' },
       'project-name': { type: 'string' },
       services: { type: 'string' },
       verbose: { default: false, short: 'v', type: 'boolean' },
@@ -173,19 +151,10 @@ function parseCliOptions(): CliOptions {
     process.exit(0);
   }
 
-  const posthogRegion = (values['posthog-region'] || 'us') as PostHogRegion;
-  if (posthogRegion !== 'us' && posthogRegion !== 'eu') {
-    p.log.error('--posthog-region must be "us" or "eu"');
-    process.exit(1);
-  }
-
   return {
     dryRun: values['dry-run'] ?? false,
     infisicalOrgId: values['infisical-org-id'],
     noInteractive: values['no-interactive'] ?? false,
-    posthogOrgId: values['posthog-org-id'],
-    posthogOrgName: values['posthog-org-name'],
-    posthogRegion,
     projectName: values['project-name'],
     services: values.services,
     verbose: values.verbose ?? false,
@@ -249,7 +218,6 @@ async function promptForServices(
         label: 'Infisical',
         value: 'infisical',
       },
-      { hint: 'Product analytics', label: 'PostHog', value: 'posthog' },
       { hint: 'Deployment & hosting', label: 'Vercel', value: 'vercel' },
       {
         hint: 'Create new repo from template',
@@ -273,10 +241,6 @@ async function promptForServices(
 // ============================================================================
 
 const REQUIRED_SECRETS = {
-  posthog: {
-    helpUrl: 'https://us.posthog.com/settings/user-api-keys',
-    key: 'POSTHOG_PERSONAL_API_KEY',
-  },
   vercel: { helpUrl: 'https://vercel.com/account/tokens', key: 'VERCEL_TOKEN' },
 };
 
@@ -330,14 +294,10 @@ async function setupFromNewRepo(
   );
 
   // Load secrets from source project
-  let posthogPersonalApiKey: string | undefined;
   let vercelToken: string | undefined;
 
-  if (shouldCreate('posthog') || shouldCreate('vercel')) {
-    const requiredSecrets = [
-      ...(shouldCreate('posthog') ? [REQUIRED_SECRETS.posthog] : []),
-      ...(shouldCreate('vercel') ? [REQUIRED_SECRETS.vercel] : []),
-    ];
+  if (shouldCreate('vercel')) {
+    const requiredSecrets = [REQUIRED_SECRETS.vercel];
 
     const { secrets, missing } = await withSpinner(
       'Loading configuration from source project...',
@@ -354,7 +314,6 @@ async function setupFromNewRepo(
       process.exit(1);
     }
 
-    posthogPersonalApiKey = secrets.POSTHOG_PERSONAL_API_KEY;
     vercelToken = secrets.VERCEL_TOKEN;
   }
 
@@ -386,7 +345,6 @@ async function setupFromNewRepo(
     gitRepo,
     infisicalOrgId: infisicalOrg.id,
     infisicalToken,
-    posthogPersonalApiKey,
     sourceProjectId: sourceProject.id,
     vercelToken,
   };
@@ -408,15 +366,11 @@ async function setupFromExistingRepo(
   );
 
   const sourceProjectId = infisicalConfig.workspaceId;
-  let posthogPersonalApiKey: string | undefined;
   let vercelToken: string | undefined;
 
   // Load secrets only if needed
-  if (shouldCreate('posthog') || shouldCreate('vercel')) {
-    const requiredSecrets = [
-      ...(shouldCreate('posthog') ? [REQUIRED_SECRETS.posthog] : []),
-      ...(shouldCreate('vercel') ? [REQUIRED_SECRETS.vercel] : []),
-    ];
+  if (shouldCreate('vercel')) {
+    const requiredSecrets = [REQUIRED_SECRETS.vercel];
 
     const { secrets, missing } = await loadAndValidateSecrets({
       projectId: sourceProjectId,
@@ -428,13 +382,12 @@ async function setupFromExistingRepo(
       process.exit(1);
     }
 
-    posthogPersonalApiKey = secrets.POSTHOG_PERSONAL_API_KEY;
     vercelToken = secrets.VERCEL_TOKEN;
   }
 
   const gitRepo = await getGitRepoFromRemote();
 
-  return { gitRepo, posthogPersonalApiKey, sourceProjectId, vercelToken };
+  return { gitRepo, sourceProjectId, vercelToken };
 }
 
 // ============================================================================
@@ -467,39 +420,6 @@ async function createInfisicalResources(
       return { orgId: org.id, projectId: project.id, token };
     },
     `Created Infisical project: ${projectName}`,
-  );
-}
-
-async function createPostHogResources(
-  projectName: string,
-  apiKey: string,
-  options: CliOptions,
-): Promise<string> {
-  if (options.dryRun) {
-    p.log.info(`Would create PostHog project: ${projectName}`);
-    return 'dry-run-posthog-api-key';
-  }
-
-  return withSpinner(
-    'Creating PostHog project...',
-    async () => {
-      const org = await getOrCreatePostHogOrg({
-        dryRun: options.dryRun,
-        noInteractive: options.noInteractive,
-        orgName: options.posthogOrgName,
-        personalApiKey: apiKey,
-        providedOrgId: options.posthogOrgId,
-        region: options.posthogRegion,
-      });
-      const project = await createPostHogProject(
-        apiKey,
-        options.posthogRegion,
-        org.id,
-        projectName,
-      );
-      return project.api_token;
-    },
-    `Created PostHog project: ${projectName}`,
   );
 }
 
@@ -546,13 +466,7 @@ async function cloneSecrets(
   resources: CreatedResources,
   options: CliOptions,
 ): Promise<void> {
-  const posthogHost = getPostHogHost(options.posthogRegion);
-
-  const projectSecrets = buildProjectSecrets(
-    resources.betterAuthSecret,
-    resources.posthogApiKey || '',
-    posthogHost,
-  );
+  const projectSecrets = buildProjectSecrets(resources.betterAuthSecret);
 
   // Export secrets from source project
   const secretsByEnv: Record<Environment, Record<string, string>> = {
@@ -761,11 +675,6 @@ function showSummary(
         `🔐 Infisical\n   https://app.infisical.com/project/${resources.infisicalProjectId}/secrets/overview`,
       );
     }
-    if (shouldCreate('posthog')) {
-      projectLinks.push(
-        `📊 PostHog\n   ${getPostHogApiUrl(options.posthogRegion)}/project/`,
-      );
-    }
     if (shouldCreate('vercel') && resources.vercelProjectId) {
       projectLinks.push(`▲  Vercel\n   ${vercelProjectUrl}`);
     }
@@ -782,10 +691,6 @@ function showSummary(
   if (shouldCreate('infisical')) {
     const credentials: string[] = [];
     credentials.push('• BETTER_AUTH_SECRET');
-    if (shouldCreate('posthog')) {
-      credentials.push('• POSTHOG_KEY / NEXT_PUBLIC_POSTHOG_KEY');
-      credentials.push('• POSTHOG_HOST / NEXT_PUBLIC_POSTHOG_HOST');
-    }
     p.note(credentials.join('\n'), '🔐 Credentials stored in Infisical');
   }
 
@@ -868,19 +773,6 @@ async function main() {
       setup.infisicalOrgId = infisical.orgId;
     } else {
       p.log.step('Skipping Infisical');
-    }
-
-    // Create PostHog project
-    if (shouldCreate('posthog') && setup.posthogPersonalApiKey) {
-      resources.posthogApiKey = await createPostHogResources(
-        projectName,
-        setup.posthogPersonalApiKey,
-        options,
-      );
-    } else if (shouldCreate('posthog')) {
-      p.log.step('Skipping PostHog (no API key)');
-    } else {
-      p.log.step('Skipping PostHog');
     }
 
     // Create Vercel project

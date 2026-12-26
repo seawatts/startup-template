@@ -14,8 +14,8 @@ const log = debug('seawatts:orpc');
 // Every procedure starts here. The middleware times the call and decides
 // what a caller is told when it fails: a bad input names the first few
 // problems, an error a procedure raised on purpose (ORPCError with its own
-// code) passes through, and anything else is logged in full and answered
-// as a plain 500 so no stack or SQL reaches the browser.
+// code) passes through, and anything else is reported (`reportFailure`) and
+// answered as a plain 500 so no stack or SQL reaches the browser.
 //
 // A GET procedure is a read and never writes: it runs inside `readingOnly`,
 // so a statement that would write, or wait for an advisory lock, is refused
@@ -64,8 +64,9 @@ export const publicProcedure = os
         });
       if (error instanceof ORPCError && error.code !== 'INTERNAL_SERVER_ERROR')
         throw error;
-      console.error(
-        `rpc.${path.join('.')} failed`,
+      void reportFailure(
+        name,
+        context,
         error instanceof ORPCError && error.cause ? error.cause : error,
       );
       throw new ORPCError('INTERNAL_SERVER_ERROR', {
@@ -78,6 +79,41 @@ export const publicProcedure = os
       void recordTiming(name, context, { counts, ms, ok });
     }
   });
+
+// An error nobody expected. In production it is reported without what a
+// person typed (a failed query's error holds the query's values); on a
+// developer's machine it is printed whole.
+async function reportFailure(name: string, context: Context, error: unknown) {
+  if (!inProduction() && !failuresInTests) {
+    console.error(`rpc.${name} failed`, error);
+    return;
+  }
+  try {
+    const { reportServerError } = await import('@seawatts/analytics/errors');
+    void reportServerError(error, {
+      area: `rpc.${name}`,
+      code: codeOf(error),
+      organizationId: context.auth?.orgId,
+      userId: context.auth?.userId,
+    });
+  } catch {
+    console.error(`rpc.${name} failed, and so did its report`);
+  }
+}
+
+/** `23505` from Postgres, `ECONNREFUSED` from the network: its own or, for a
+ * wrapped one, its cause's. */
+function codeOf(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  if ('code' in error && typeof error.code === 'string') return error.code;
+  return codeOf(error.cause);
+}
+
+// Tests turn the reports on to see them; elsewhere only production sends.
+let failuresInTests = false;
+export function reportFailuresInTests(on: boolean) {
+  failuresInTests = on;
+}
 
 // One content-free event per procedure call in production: its path, server
 // time, statements, transactions, the longest wait for a transaction to start

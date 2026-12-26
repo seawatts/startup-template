@@ -41,19 +41,15 @@ export function CTASection() {
                 <MetricButton
                   asChild
                   className="rounded-full"
+                  location="comparisons_cta"
                   metric="comparisons_cta_create_webhook_url_clicked"
-                  properties={{
-                    location: 'comparisons_cta',
-                  }}
                   size="lg"
                   variant="secondary"
                 >
                   <MetricLink
                     href="/app/onboarding?utm_source=marketing-site&utm_medium=comparisons-cta"
+                    location="comparisons_cta"
                     metric="comparisons_cta_create_webhook_url_clicked"
-                    properties={{
-                      location: 'comparisons_cta',
-                    }}
                   >
                     Install Extension
                   </MetricLink>
@@ -61,19 +57,15 @@ export function CTASection() {
                 <MetricButton
                   asChild
                   className="rounded-full"
+                  location="comparisons_cta"
                   metric="comparisons_cta_schedule_demo_clicked"
-                  properties={{
-                    location: 'comparisons_cta',
-                  }}
                   size="lg"
                   variant="outline"
                 >
                   <MetricLink
                     href="https://cal.com/seawatts/30min"
+                    location="comparisons_cta"
                     metric="comparisons_cta_schedule_demo_clicked"
-                    properties={{
-                      location: 'comparisons_cta',
-                    }}
                   >
                     Schedule Demo
                   </MetricLink>

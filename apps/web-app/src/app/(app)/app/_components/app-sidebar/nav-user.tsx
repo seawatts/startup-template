@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  captureBrowserEvent,
+  identifyBrowser,
+} from '@seawatts/analytics/browser-event';
 import { MetricLink } from '@seawatts/analytics/components';
 import { useORPC } from '@seawatts/api/react/react';
 import {
@@ -40,7 +44,6 @@ import {
 } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import posthog from 'posthog-js';
 import { useState } from 'react';
 import { NewOrgDialog } from './new-org-dialog';
 
@@ -73,11 +76,8 @@ export function NavUser() {
   const handleSignOut = async () => {
     // Track user logout action
     if (user) {
-      posthog.capture('user_logout_clicked', {
-        email: user.email,
-        source: 'nav_user_dropdown',
-        user_id: user.id,
-      });
+      captureBrowserEvent('signed_out');
+      identifyBrowser(undefined);
     }
     await signOut();
     router.push('/');
@@ -187,11 +187,8 @@ export function NavUser() {
                   <DropdownMenuItem asChild>
                     <MetricLink
                       href={'/app/settings/billing'}
+                      location="nav_user"
                       metric="nav_user_billing_clicked"
-                      properties={{
-                        destination: '/app/settings/billing',
-                        location: 'nav_user',
-                      }}
                     >
                       <IconCurrencyDollar className="mr-1 size-4" />
                       <span>Billing</span>
@@ -200,11 +197,8 @@ export function NavUser() {
                   <DropdownMenuItem asChild>
                     <MetricLink
                       href={'/app/settings/organization'}
+                      location="nav_user"
                       metric="nav_user_team_clicked"
-                      properties={{
-                        destination: '/app/settings/organization',
-                        location: 'nav_user',
-                      }}
                     >
                       <Users className="mr-1 size-4" />
                       <span>Team</span>

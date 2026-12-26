@@ -21,7 +21,6 @@ import {
 } from '@seawatts/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@seawatts/ui/tooltip';
 import { Eye, Play } from 'lucide-react';
-import posthog from 'posthog-js';
 
 function SkeletonRow() {
   return (
@@ -81,21 +80,11 @@ export function RecentEventsTable() {
   } = { data: [], isLoading: false };
 
   const handleViewEvent = (eventId: string) => {
-    // Track the event view action
-    posthog.capture('dashboard_event_view_clicked', {
-      event_id: eventId,
-      source: 'recent_events_table',
-    });
     // Navigate to the events page with the specific event
     window.location.href = `/app/events?eventId=${eventId}`;
   };
 
   const handleReplayEvent = (eventId: string) => {
-    // Track the event replay action
-    posthog.capture('dashboard_event_replay_clicked', {
-      event_id: eventId,
-      source: 'recent_events_table',
-    });
     // TODO: Implement event replay functionality
     console.log('Replay event:', eventId);
   };

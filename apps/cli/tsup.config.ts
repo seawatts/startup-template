@@ -23,12 +23,6 @@ const envDefines = {
     process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || '',
   ),
   'process.env.NEXT_PUBLIC_CLI_VERSION': JSON.stringify(pkg.version),
-  'process.env.NEXT_PUBLIC_POSTHOG_HOST': JSON.stringify(
-    process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
-  ),
-  'process.env.NEXT_PUBLIC_POSTHOG_KEY': JSON.stringify(
-    process.env.NEXT_PUBLIC_POSTHOG_KEY || '',
-  ),
   'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV || 'production'),
 };
 
@@ -65,7 +59,6 @@ export default defineConfig({
   },
   external: [
     'keytar', // Native module
-    'posthog-js',
   ],
   format: ['esm'],
   minify: !isDevBuild,

@@ -31,10 +31,6 @@ export function NavSecondary({
                 <MetricLink
                   href={item.url}
                   metric="navigation_external_link_clicked"
-                  properties={{
-                    link_title: item.title,
-                    url: item.url,
-                  }}
                 >
                   <item.icon />
                   <span>{item.title}</span>

@@ -2,8 +2,8 @@
 
 import { Button, type buttonVariants } from '@seawatts/ui/button';
 import type { VariantProps } from 'class-variance-authority';
-import posthog from 'posthog-js';
 import type { ComponentProps } from 'react';
+import { captureBrowserEvent } from '../browser-event';
 
 type ButtonProps = ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
@@ -11,10 +11,10 @@ type ButtonProps = ComponentProps<'button'> &
   };
 
 export interface MetricButtonProps extends Omit<ButtonProps, 'onClick'> {
-  /** The metric name to track in PostHog */
+  /** Which control this is, a fixed name: `usage_card_upgrade_clicked`. */
   metric: string;
-  /** Optional properties to include with the metric */
-  properties?: Record<string, unknown>;
+  /** Where on the page it is, a fixed name. */
+  location?: string;
   /** Optional children to render */
   children: React.ReactNode;
   /** Optional className for styling */
@@ -24,20 +24,19 @@ export interface MetricButtonProps extends Omit<ButtonProps, 'onClick'> {
 }
 
 /**
- * A Button component that automatically tracks metrics in PostHog when clicked.
+ * A Button component that automatically records an event when clicked.
  * Wraps the shadcn Button with analytics capabilities.
  */
 export const MetricButton = ({
   metric,
-  properties = {},
+  location,
   children,
   className,
   onClick,
   ...buttonProps
 }: MetricButtonProps) => {
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    // Track the metric in PostHog
-    posthog.capture(metric, properties);
+    captureBrowserEvent('control_clicked', { control: metric, location });
 
     // Call the original onClick handler if provided
     if (onClick) {

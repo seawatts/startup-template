@@ -312,12 +312,8 @@ export function OSSFriendsSection() {
             <MetricButton
               asChild
               className="rounded-full"
+              location="oss_friends_section"
               metric="oss_friends_view_seawatts_github_clicked"
-              properties={{
-                destination: 'https://github.com/seawatts-sh/seawatts',
-                location: 'oss_friends_section',
-                source: 'marketing_site',
-              }}
               size="lg"
             >
               <a
@@ -413,13 +409,8 @@ export function OSSFriendsSection() {
           <MetricButton
             asChild
             className="rounded-full"
+            location="oss_friends_section"
             metric="oss_friends_get_featured_clicked"
-            properties={{
-              destination:
-                'mailto:chris.watts.t@gmail.com?subject=OSS Friends Feature Request',
-              location: 'oss_friends_section',
-              source: 'marketing_site',
-            }}
             variant="outline"
           >
             <a href="mailto:chris.watts.t@gmail.com?subject=OSS Friends Feature Request">

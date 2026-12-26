@@ -1,23 +1,15 @@
 {
   "dependencies": {
-    "@seawatts/auth": "workspace:*",
     "@seawatts/ui": "workspace:*",
     "@seawatts/utils": "workspace:*",
-    "@t3-oss/env-nextjs": "catalog:",
-    "@vercel/analytics": "1.6.1",
     "@vercel/functions": "^3.11.3",
-    "@vercel/speed-insights": "1.3.1",
     "class-variance-authority": "0.7.1",
     "next": "catalog:",
-    "posthog-js": "1.449.2",
-    "posthog-node": "5.28.0",
     "react": "catalog:",
-    "react-dom": "catalog:",
-    "zod": "catalog:"
+    "react-dom": "catalog:"
   },
   "devDependencies": {
     "@seawatts/tsconfig": "workspace:*",
-    "@types/aws-lambda": "8.10.161",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "typescript": "catalog:"
@@ -30,8 +22,7 @@
     "./errors": "./src/errors.ts",
     "./event-budget": "./src/event-budget.ts",
     "./exception-budget": "./src/exception-budget.ts",
-    "./posthog/client": "./src/posthog/client.tsx",
-    "./posthog/server": "./src/posthog/server.ts",
+    "./log-records": "./src/log-records.ts",
     "./product-events": "./src/product-events.ts"
   },
   "license": "MIT",

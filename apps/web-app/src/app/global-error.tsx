@@ -1,5 +1,6 @@
 'use client';
 
+import { captureBrowserEvent } from '@seawatts/analytics/browser-event';
 import { useEffect } from 'react';
 
 export default function GlobalError({
@@ -10,16 +11,10 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    // Capture error in PostHog (client-side only)
-    if (typeof window !== 'undefined') {
-      import('posthog-js')
-        .then((posthog) => {
-          posthog.default.captureException(error);
-        })
-        .catch(() => {
-          // Silently fail if posthog isn't available
-        });
-    }
+    captureBrowserEvent('screen_failed', {
+      digest: error.digest,
+      type: error.name,
+    });
   }, [error]);
 
   return (

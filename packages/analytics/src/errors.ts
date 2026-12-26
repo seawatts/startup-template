@@ -1,12 +1,13 @@
 import { release } from '@seawatts/utils/hosting';
 import { waitUntil } from '@vercel/functions';
 import { exceptionWeight } from './exception-budget';
+import { canSendLogRecords, sampleRate, sendLogRecord } from './log-records';
 
-// Server errors to PostHog error tracking, content-free like product events
+// Server errors, sent as log records and content-free like product events
 // (docs/agents/observability.md). Every report is also one `server.error`
 // JSON line in the runtime log, so a log search for the area finds the
 // moment. A flood is thinned per error group (exception-budget.ts); a sent
-// exception carries `sample_rate`, so count exceptions by summing it.
+// error carries `sample_rate`, so the count still comes out right.
 
 export type ServerErrorContext = {
   /** Where it broke, stable across releases: `rpc.links.create`, `cron.schedules`. */
@@ -21,9 +22,15 @@ export type ServerErrorContext = {
 };
 
 export type SentError = {
-  distinctId: string;
-  error: unknown;
+  fingerprint: string;
+  message: string;
+  organizationId?: string;
   properties: Record<string, boolean | number | string>;
+  stack?: string;
+  type: string;
+  userId?: string;
+  /** How many errors this one stands for. */
+  weight: number;
 };
 type Sink = (sent: SentError) => void | Promise<void>;
 
@@ -42,6 +49,26 @@ function errorType(error: unknown) {
   return typeof error;
 }
 
+const mostMessage = 300;
+/** What went wrong without what a person typed: a database error ends with
+ * the query's values, and other messages quote the input they refuse. */
+function safeMessage(error: unknown) {
+  if (!(error instanceof Error)) return 'Something that is no error was thrown';
+  return (error.message.split(/\nparams:/)[0] ?? '')
+    .replace(/"[^"]*"|'[^']*'|`[^`]*`|\S+@\S+/g, '…')
+    .slice(0, mostMessage);
+}
+
+/** The frames only: a stack begins with the message. */
+function safeStack(error: unknown) {
+  if (!(error instanceof Error) || !error.stack) return undefined;
+  const frames = error.stack
+    .split('\n')
+    .filter((line) => /^\s+at /.test(line))
+    .slice(0, 30);
+  return frames.length > 0 ? frames.join('\n') : undefined;
+}
+
 /** Report one server error: logged always, sent unless its group's budget
  * skips it. Never throws and never delays the response. */
 export function reportServerError(
@@ -54,40 +81,56 @@ export function reportServerError(
   const code = safe(context.code, 'UNKNOWN');
   const type = errorType(error);
   const fingerprint = `${service}:${area}:${type}:${code}`;
+  const message = safeMessage(error);
   console.error(
-    JSON.stringify({ area, code, event: 'server.error', service, type }),
+    JSON.stringify({
+      area,
+      code,
+      event: 'server.error',
+      message,
+      service,
+      type,
+    }),
   );
   const done = (async () => {
     try {
-      if (!sink && (!process.env.POSTHOG_KEY || !process.env.POSTHOG_HOST))
-        return 'unconfigured' as const;
+      if (!sink && !canSendLogRecords()) return 'unconfigured' as const;
       const weight = exceptionWeight(fingerprint, now);
       if (weight === 0) return 'skipped' as const;
+      const stack = safeStack(error);
+      const commit = release();
       const sent: SentError = {
-        distinctId:
-          context.userId ??
-          (context.organizationId ? `org:${context.organizationId}` : 'server'),
-        error,
+        fingerprint,
+        message,
         properties: {
-          $exception_fingerprint: fingerprint,
           area,
           code,
-          sample_rate: weight,
           service,
-          ...(context.userId ? {} : { $process_person_profile: false }),
-          ...(release() ? { release: release() as string } : {}),
+          ...(commit ? { release: commit } : {}),
         },
+        type,
+        weight,
+        ...(context.organizationId
+          ? { organizationId: context.organizationId }
+          : {}),
+        ...(stack ? { stack } : {}),
+        ...(context.userId ? { userId: context.userId } : {}),
       };
       if (sink) await sink(sent);
-      else {
-        // Loaded on first use: most requests report nothing.
-        const { posthog } = await import('./posthog/server');
-        await posthog.captureExceptionImmediate(
-          error,
-          sent.distinctId,
-          sent.properties,
-        );
-      }
+      else
+        await sendLogRecord({
+          attributes: {
+            ...sent.properties,
+            'error.fingerprint': fingerprint,
+            'exception.message': sent.message,
+            'exception.stacktrace': sent.stack,
+            'exception.type': type,
+            'log.record.uid': crypto.randomUUID(),
+            'organization.id': sent.organizationId,
+            sample_rate: sampleRate(weight),
+            'user.id': sent.userId,
+          },
+        });
       return 'sent' as const;
     } catch {
       return 'failed' as const;

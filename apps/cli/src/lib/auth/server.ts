@@ -6,7 +6,6 @@ import {
 } from 'node:http';
 import { debug } from '@seawatts/logger';
 import { env } from '~/env';
-import { capture } from '../posthog';
 import { InvalidAuthResponseError } from './errors';
 
 const log = debug('seawatts:cli:auth-server');
@@ -56,13 +55,6 @@ export class AuthServer {
     port: number,
   ): Promise<void> {
     log('Received request:', req.method, req.url);
-    capture({
-      event: 'auth_request_received',
-      properties: {
-        method: req.method,
-        url: req.url,
-      },
-    });
 
     if (!req.url) {
       this.handleInvalidRequest(
@@ -113,13 +105,6 @@ export class AuthServer {
     res.writeHead(302, { Location: successUrl });
     res.end();
 
-    capture({
-      event: 'auth_callback_success',
-      properties: {
-        code: params.code,
-      },
-    });
-
     if (!params.code) {
       this.handleInvalidRequest(
         res,
@@ -168,12 +153,6 @@ export class AuthServer {
 
         this.server.listen(port, () => {
           log('Auth server listening on port', port);
-          capture({
-            event: 'auth_server_started',
-            properties: {
-              port,
-            },
-          });
         });
       }
     });
@@ -182,9 +161,6 @@ export class AuthServer {
   public stop(): void {
     if (this.server) {
       log('Stopping auth server');
-      capture({
-        event: 'auth_server_stopped',
-      });
       this.server.close();
       this.server = null;
     }
