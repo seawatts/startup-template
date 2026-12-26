@@ -55,7 +55,7 @@ const mostMessage = 300;
 function safeMessage(error: unknown) {
   if (!(error instanceof Error)) return 'Something that is no error was thrown';
   return (error.message.split(/\nparams:/)[0] ?? '')
-    .replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '…')
+    .replace(/"[^"]*"|'[^']*'|`[^`]*`|\S+@\S+/g, '…')
     .slice(0, mostMessage);
 }
 
@@ -81,8 +81,16 @@ export function reportServerError(
   const code = safe(context.code, 'UNKNOWN');
   const type = errorType(error);
   const fingerprint = `${service}:${area}:${type}:${code}`;
+  const message = safeMessage(error);
   console.error(
-    JSON.stringify({ area, code, event: 'server.error', service, type }),
+    JSON.stringify({
+      area,
+      code,
+      event: 'server.error',
+      message,
+      service,
+      type,
+    }),
   );
   const done = (async () => {
     try {
@@ -93,7 +101,7 @@ export function reportServerError(
       const commit = release();
       const sent: SentError = {
         fingerprint,
-        message: safeMessage(error),
+        message,
         properties: {
           area,
           code,

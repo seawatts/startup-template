@@ -127,7 +127,9 @@ test('a reported error is logged always, sent with its group and sample_rate, an
     for (let i = 0; i < fullPerHour + overflowEvery; i += 1)
       results.push(
         await reportServerError(
-          new TypeError('No "secret text" here\nparams: secret'),
+          new TypeError(
+            'No "secret text" here for secret@example.com\nparams: secret',
+          ),
           { area: 'cron.schedules', code: 'RECONCILE_FAILED' },
           hour,
         ),
@@ -147,6 +149,7 @@ test('a reported error is logged always, sent with its group and sample_rate, an
     area: 'cron.schedules',
     code: 'RECONCILE_FAILED',
     event: 'server.error',
+    message: 'No … here for …',
     service: 'web',
     type: 'TypeError',
   });
@@ -154,7 +157,7 @@ test('a reported error is logged always, sent with its group and sample_rate, an
     'web:cron.schedules:TypeError:RECONCILE_FAILED',
   );
   expect(sent.at(-1)?.weight).toBe(overflowEvery);
-  expect(sent[0]?.message).toBe('No … here');
+  expect(sent[0]?.message).toBe('No … here for …');
   expect(sent[0]?.stack).toStartWith('    at ');
   // Neither the line nor what is sent holds a person's words.
   expect(lines.join('') + JSON.stringify(sent)).not.toContain('secret');

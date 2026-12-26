@@ -18,7 +18,7 @@ How the app is watched in production and measured in development. CLAUDE.md keep
 - Each report carries `service` (web, worker, bot), `area` (`rpc.badges.list`, `cron.digest`, `discord.voice`), `release` (git sha), a short machine `code` (`TIMEOUT`, `WRITE_IN_READ`, `PROVIDER_429`) and stack frames without the message.
 - Group by service + area + type + code, so one cause is one group and a new group means something new broke.
 - A daily triage routine files the new error groups as issues and asks for a fix thread for each ([error-triage.md](error-triage.md)).
-- Report with `reportServerError(error, { area, code, service })` (`@seawatts/analytics/errors`): one `server.error` JSON line in the runtime log and one sent error grouped by `service:area:type:code`. Quoted text and a query's values are cut from its message. Requests that throw report through `onRequestError` in `instrumentation.ts`, grouped by route pattern.
+- Report with `reportServerError(error, { area, code, service })` (`@seawatts/analytics/errors`): one `server.error` JSON line in the runtime log and one sent error grouped by `service:area:type:code`. Quoted text and a query's values are cut from its message. Requests that throw report through `onRequestError` in `instrumentation.ts`, grouped by route pattern; a procedure's unexpected error reports itself as `rpc.<path>` (`reportFailure` in `packages/api/src/orpc.ts`).
 - A screen that breaks sends `screen_failed` with its type and digest. The digest finds the server's own error.
 - Expected outcomes (validation errors, not found, forbidden) are not errors. Report them as events if they matter.
 - A read that writes reports itself as `write_in_read` ([events.md](events.md)).
