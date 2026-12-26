@@ -4,10 +4,10 @@
  * after each upload with the note from apps/ios/ci_scripts/what-to-test.sh;
  * Xcode Cloud attaches its note by itself (ci_post_xcodebuild.sh).
  *
- *   scripts/agent-secrets.sh run -- bun scripts/testflight-notes.ts \
+ *   scripts/apple-key.sh run -- bun scripts/testflight-notes.ts \
  *     --build-number 202611281200 --file apps/ios/build/what-to-test-202611281200.txt
  *
- * The key is an App Store Connect API key from Infisical:
+ * The key is an App Store Connect API key from the Mac's keychain:
  * APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID and
  * APP_STORE_CONNECT_PRIVATE_KEY (the .p8 text). Without them it exits 3, so
  * the agent logs the note and carries on. The build appears in the API a few

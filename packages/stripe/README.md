@@ -72,4 +72,4 @@ scripts/
 The generation script requires these environment variables:
 - `STRIPE_SECRET_KEY`: Your Stripe secret key
 
-Make sure these are set in your environment or use a tool like Infisical to manage them.
+Set a Stripe test key for the one command, never a live one (`docs/agents/secrets.md`).

@@ -6,8 +6,7 @@ import { type Job, roleName, urlVariable } from '../src/roles';
 // The isolation acceptance check, for a new environment and after any role
 // change (docs/agents/database-roles.md):
 //
-//   . ./.env.database.local && bun db:verify          local
-//   infisical run --env=prod -- bun db:verify         hosted
+//   . ./.env.database.local && bun db:verify
 //
 // It logs in with each role's URL, makes two organizations with one row
 // each, and proves a role sees only what it should. It removes what it made

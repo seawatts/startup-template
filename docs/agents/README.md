@@ -11,7 +11,7 @@
 | [imports.md](imports.md) | Adding modules, package entries or imports |
 | [database.md](database.md) | Touching the schema, the database client, transactions or after-response work |
 | [database-roles.md](database-roles.md) | Adding a table or a function, reading tenant rows, anything about roles, grants or row-level security |
-| [database-setup.md](database-setup.md) | Setting up a hosted database for a new project or environment |
+| [new-app.md](new-app.md) | Starting an app from this template |
 | [analytics-internal.md](analytics-internal.md) | Adding a feature, a save, or anything staff will want to see per customer |
 | [api.md](api.md) | Reading or writing any data, adding a feature end to end, touching the `/api/rpc` route or how the session is read |
 | [sign-in.md](sign-in.md) | Touching how people sign in, the sign-in screens, or session cookies |

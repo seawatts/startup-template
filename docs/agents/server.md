@@ -23,7 +23,7 @@ Workflows live in `packages/api/src/workflows` ([events.md](events.md)); both ho
 
 ## Running it
 
-- `bun run --cwd apps/server dev` builds the workflows and serves on `API_PORT` (3001), with the usual environment from Infisical (`bun with-env`).
+- `bun run --cwd apps/server dev` builds the workflows and serves on `API_PORT` (3001), with the environment of `.env.database.local`.
 - Pages in front of it: set `API_URL=http://localhost:3001` for the web app and `APP_URL` (the web app's address) for the server. Next then rewrites every `/api/*` path and short link to the server, so the browser still talks to one address and its cookie and Origin checks hold. Next reads `API_URL` when it builds (rewrites are fixed in the build), so set it for `next build`, not only at start. Without it the web app answers its own API, as on Vercel.
 - `apps/server/Dockerfile` builds an image from the repository root; the host passes the environment at start, never in the image. It answers `GET /api/health`, and SIGTERM finishes in-flight work before it exits.
 - Tests: `bun test` in `apps/server` (routing, and a workflow run that goes through the server's flow route).

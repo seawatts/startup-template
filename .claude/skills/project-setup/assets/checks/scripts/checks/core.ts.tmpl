@@ -165,7 +165,7 @@ export function testCommand(
   ];
 }
 
-// gitleaks, the engine behind `infisical scan`, pinned and checked against
+// gitleaks, pinned and checked against
 // its published SHA-256, cached under the receipts folder when no local binary is installed.
 const gitleaks = {
   sha256: {

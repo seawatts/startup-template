@@ -60,8 +60,6 @@
     "check:deploy": "bun scripts/check-deploy.ts",
     "clean": "git clean -xdf node_modules .turbo",
     "clean:ws": "turbo run clean",
-    "clone-project": "bun run scripts/clone-project.ts",
-    "db:bootstrap": "bun --cwd packages/db bootstrap",
     "db:delay": "bun scripts/db-delay-proxy.ts",
     "db:gen-migration": "turbo -F @seawatts/db gen-migration",
     "db:local": "bun --cwd packages/db local",
@@ -82,12 +80,12 @@
     "lint:ws": "bunx sherif@latest",
     "migrations:numbers": "bun scripts/migration-numbers.ts",
     "migrations:renumber": "bun scripts/migration-numbers.ts --fix",
+    "new-app": "bun scripts/new-app.ts",
     "operators": "bun packages/db/scripts/operators.ts",
     "postinstall": "bun lint:ws",
     "pr:merge": "bun scripts/pr-merge.ts",
     "premerge": "bun scripts/pre-merge.ts",
     "regression": "bun scripts/full-regression.ts",
-    "scripts": "bun run scripts/run.ts",
     "sdk:check": "bun scripts/sdk/check.ts",
     "sdk:version": "bun scripts/sdk/version.ts",
     "test": "bun test",
@@ -97,8 +95,7 @@
     "test:integ:watch": "turbo run test:watch --filter=@seawatts/integ-test",
     "typecheck": "turbo run typecheck",
     "typecheck:ci": "turbo run build --filter @seawatts/stripe && turbo run typecheck",
-    "ui-add": "turbo run ui-add",
-    "with-env": "infisical run --"
+    "ui-add": "turbo run ui-add"
   },
   "trustedDependencies": [
     "@biomejs/biome",

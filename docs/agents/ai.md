@@ -14,5 +14,5 @@ Every model call uses the AI SDK (`ai`) through OpenRouter (`@openrouter/ai-sdk-
 - The test for a feature passes a mock model (`MockLanguageModelV4` from `ai/test`) as `base`, and `sendGenerationsTo` to see the events.
 
 ## Keys
-- `OPENROUTER_API_KEY` lives in Infisical, wrapped around the one command that needs it (`bun with-env`; `docs/agents/secrets.md`). `OPENROUTER_APP_NAME` names the app on OpenRouter's dashboard.
+- `OPENROUTER_API_KEY` is set on the app with `sc secret set` (`docs/agents/secrets.md`). Tests and local work use a mock model. `OPENROUTER_APP_NAME` names the app on OpenRouter's dashboard.
 - Set a monthly credit limit on the key in OpenRouter, so a loop can't spend past it.

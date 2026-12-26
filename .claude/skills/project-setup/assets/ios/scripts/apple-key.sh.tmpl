@@ -1,0 +1,87 @@
+#!/bin/bash
+# The App Store Connect API key, kept in the login keychain of the Mac that
+# builds: once per Mac, for every app of the same Apple team. It is in no
+# file, no shell and no cloud session.
+#
+# Usage:
+#   scripts/apple-key.sh save <key id> <issuer id> <AuthKey_….p8>
+#   scripts/apple-key.sh check             is it there and readable; no values
+#   scripts/apple-key.sh run -- <command>  one command with the key set
+set -euo pipefail
+
+service=app-store-connect
+read_item() { security find-generic-password -s "$service" -a "$1" -w; }
+
+load() {
+  APP_STORE_CONNECT_KEY_ID="$(read_item key-id 2>/dev/null)" &&
+    APP_STORE_CONNECT_ISSUER_ID="$(read_item issuer-id 2>/dev/null)" &&
+    APP_STORE_CONNECT_PRIVATE_KEY="$(read_item private-key 2>/dev/null | openssl base64 -d -A)" &&
+    [ -n "$APP_STORE_CONNECT_PRIVATE_KEY" ] || {
+    echo "apple-key: no App Store Connect key in this Mac's login keychain, or it is locked." >&2
+    exit 1
+  }
+}
+
+case "${1:-}" in
+save)
+  [ $# -eq 4 ] && [ -f "$4" ] || {
+    echo "usage: $0 save <key id> <issuer id> <AuthKey_….p8>" >&2
+    exit 2
+  }
+  [[ "$2" =~ ^[A-Za-z0-9]+$ && "$3" =~ ^[A-Za-z0-9-]+$ ]] || {
+    echo "apple-key: an id has only letters, digits and dashes." >&2
+    exit 2
+  }
+  head -1 "$4" | grep -q '^-----BEGIN PRIVATE KEY-----' || {
+    echo "apple-key: $4 is not a .p8 private key." >&2
+    exit 2
+  }
+  # Base64, because the keychain hands a value of several lines back as hex.
+  # Through standard input, because every program sees a command's arguments.
+  security -i >/dev/null <<ITEMS
+add-generic-password -U -s $service -a key-id -w $2
+add-generic-password -U -s $service -a issuer-id -w $3
+add-generic-password -U -s $service -a private-key -w $(openssl base64 -A -in "$4")
+ITEMS
+  load
+  [ "$APP_STORE_CONNECT_KEY_ID" = "$2" ] &&
+    [ "$APP_STORE_CONNECT_ISSUER_ID" = "$3" ] &&
+    [ "$APP_STORE_CONNECT_PRIVATE_KEY" = "$(cat "$4")" ] || {
+    echo "apple-key: the keychain did not keep the key." >&2
+    exit 1
+  }
+  echo "Saved in the login keychain. Now delete $4."
+  ;;
+check)
+  load
+  ;;
+run)
+  shift
+  [ "${1:-}" = "--" ] && shift
+  [ $# -gt 0 ] || {
+    echo "usage: $0 run -- <command>" >&2
+    exit 2
+  }
+  # One command (bash -c '...' is fine), never a shell, env or printenv that
+  # would keep or print the key.
+  case "$(basename "$1")" in
+  env | printenv | export)
+    echo "apple-key: $1 would print the key; run the command that needs it." >&2
+    exit 2
+    ;;
+  bash | sh | zsh | dash | fish)
+    if [ "${2:-}" != "-c" ]; then
+      echo "apple-key: run one command (bash -c '...'), not an open shell." >&2
+      exit 2
+    fi
+    ;;
+  esac
+  load
+  export APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY
+  exec "$@"
+  ;;
+*)
+  echo "usage: $0 save <key id> <issuer id> <file> | check | run -- <command>" >&2
+  exit 2
+  ;;
+esac

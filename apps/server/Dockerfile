@@ -2,7 +2,7 @@
 # bundle (docs/agents/server.md). Build from the repository root:
 #
 #   docker build -f apps/server/Dockerfile -t api .
-#   docker run -p 3001:3001 --env-file <(infisical export …) api
+#   docker run -p 3001:3001 --env-file <file> api
 #
 # No secrets in the image: the host passes them as environment at start.
 FROM oven/bun:1.4.4 AS build

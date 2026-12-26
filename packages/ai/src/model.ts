@@ -4,8 +4,8 @@ import { type GenerationContext, traceGenerations } from './generation-trace';
 
 // Every model call goes through OpenRouter with the AI SDK (docs/agents/ai.md):
 // one key reaches every provider's models, and OpenRouter reports what each
-// call cost. `OPENROUTER_API_KEY` comes from Infisical, never a committed
-// file. A model id is OpenRouter's `provider/model`.
+// call cost. `OPENROUTER_API_KEY` is set where the app runs, never in a
+// committed file. A model id is OpenRouter's `provider/model`.
 
 /** The default for structured answers: cheap, fast and good at JSON. */
 export const defaultModel = 'openai/gpt-5-mini';
@@ -15,7 +15,7 @@ let openRouter: ReturnType<typeof createOpenRouter> | null = null;
 function provider() {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey)
-    throw new Error('OPENROUTER_API_KEY is not set (Infisical, docs/agents/ai.md).');
+    throw new Error('OPENROUTER_API_KEY is not set (docs/agents/ai.md).');
   openRouter ??= createOpenRouter({
     apiKey,
     // Shown on OpenRouter's dashboard as the app making the calls.

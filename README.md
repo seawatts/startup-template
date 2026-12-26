@@ -18,15 +18,18 @@
 
 ## Quick Start
 
-### 1. Clone and Install
+### 1. Make Your App
 ```bash
-git clone [your-repo-url] my-startup
-cd my-startup
-bun install
+bun new-app tide-table --title 'Tide table' --host tide-table.example.com \
+  --repo you/tide-table --to ../tide-table
 ```
 
+That is a copy with its own name, database schema and address. What to do
+before and after: `docs/agents/new-app.md`.
+
 ### 2. Environment Setup
-Secrets live in Infisical (`.infisical.json`), never in `.env` files.
+No key is needed to build, test or run it here. The live app's keys are set
+where it runs (`docs/agents/secrets.md`).
 
 ```bash
 # A PostgreSQL on this machine (any 16 or 17 will do), then the app's
@@ -38,15 +41,7 @@ bun db:local
 . ./.env.database.local
 ```
 
-For a hosted database, open a "Database setup" issue from the template in
-`.github/ISSUE_TEMPLATE/database-setup.md` and follow
-`docs/agents/database-setup.md`: the admin connection string goes into
-Infisical, `bun db:bootstrap` makes the roles, `bun db:migrate` applies the
-grants and row-level security, and `bun db:verify` proves the isolation.
-A Claude session with the admin URL in Infisical can run
-the bootstrap, extensions, migrations and verification by itself. Copying the
-admin connection string and downloading the database CA need the owner's
-browser.
+On seacloud the first deploy makes the database, the roles and the tables.
 
 ### 3. Start Development
 ```bash

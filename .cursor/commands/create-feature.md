@@ -198,7 +198,7 @@ cd packages/db && bun run gen-migration && bun run migrate
 #### Seed Database:
 Run the `/seed` command or:
 ```bash
-cd packages/db && infisical run --env=dev -- bun run seed
+cd packages/db && bun run seed
 ```
 
 ---
@@ -409,5 +409,5 @@ Only after both clarification and confirmation:
 - Keep security in mind (user isolation, input validation)
 - Follow TypeScript/React best practices from cursor rules
 - Use Bun instead of npm/node commands
-- Leverage Infisical for environment variables
+- Never ask for a real key: local work runs on made-up values (`docs/agents/secrets.md`)
 - When in doubt during research, search more broadly before asking user

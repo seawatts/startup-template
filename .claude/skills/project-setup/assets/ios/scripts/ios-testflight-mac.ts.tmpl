@@ -24,8 +24,7 @@
  * each of the few builds before it (from app-sizes.tsv), newest first
  * (apps/ios/ci_scripts/what-to-test.sh), set through the App
  * Store Connect API by scripts/testflight-notes.ts with the key from
- * Infisical (scripts/agent-secrets.sh, local sign-in). A missing key or a
- * failed call is logged with the note and never fails the pass. The archive
+ * this Mac's keychain (scripts/apple-key.sh). A missing key or a failed call is logged with the note and never fails the pass. The archive
  * and upload sign in with the same key (buildCommand), not Xcode's account.
  *
  * Each upload also records the app's size (the .app inside the archive, the
@@ -140,8 +139,6 @@ export function launchAgentPlist(options: {
   bun: string;
   path: string;
   log: string;
-  /** More environment for the agent, such as the Infisical project id. */
-  env?: Record<string, string>;
 }): string {
   const xml = (value: string) =>
     value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -163,12 +160,7 @@ export function launchAgentPlist(options: {
 	<dict>
 		<key>PATH</key>
 		<string>${xml(options.path)}</string>
-${Object.entries(options.env ?? {})
-  .map(
-    ([name, value]) =>
-      `\t\t<key>${xml(name)}</key>\n\t\t<string>${xml(value)}</string>\n`,
-  )
-  .join('')}	</dict>
+	</dict>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StartInterval</key>
@@ -339,10 +331,11 @@ function buildLatest(
   git(['checkout', '--quiet', '--detach', '--force', head]);
   const buildNumber = defaultBuildNumber(new Date());
   log(`Building ${head.slice(0, 7)} as ${buildNumber} for TestFlight.`);
-  const build = spawnSync(
-    ...buildCommand(buildNumber, process.env.{{ENV}}_AGENTS_INFISICAL_PROJECT),
-    { env: { ...unattended, {{ENV}}_AGENTS_AUTH: 'local' }, stdio: 'inherit' },
-  );
+  const hasKey = spawnSync('scripts/apple-key.sh', ['check']).status === 0;
+  const build = spawnSync(...buildCommand(buildNumber, hasKey), {
+    env: unattended,
+    stdio: 'inherit',
+  });
   if (build.status !== 0) {
     const reason = existsSync(ERROR_FILE)
       ? readFileSync(ERROR_FILE, 'utf8').trim()
@@ -373,14 +366,14 @@ function buildLatest(
 }
 
 /**
- * The archive-and-upload command. With the agents' Infisical project set it
- * runs through scripts/agent-secrets.sh (local sign-in), so xcodebuild signs
- * in with the App Store Connect key instead of Xcode's Apple Account, whose
+ * The archive-and-upload command. With the App Store Connect key in this
+ * Mac's keychain it runs through scripts/apple-key.sh, so xcodebuild signs in
+ * with the App Store Connect key instead of Xcode's Apple Account, whose
  * session runs out on its own (uploads then fail until someone signs in again). Without it, Xcode's account is used as before.
  */
 export function buildCommand(
   buildNumber: string,
-  agentsProject: string | undefined,
+  hasKey: boolean,
   bun = process.execPath,
 ): [string, string[]] {
   const release = [
@@ -389,8 +382,8 @@ export function buildCommand(
     '--build-number',
     buildNumber,
   ];
-  if (!agentsProject) return [bun, release];
-  return ['scripts/agent-secrets.sh', ['run', '--', bun, ...release]];
+  if (!hasKey) return [bun, release];
+  return ['scripts/apple-key.sh', ['run', '--', bun, ...release]];
 }
 
 /** Where each upload's app size goes, one line per build. */
@@ -577,7 +570,7 @@ function setNote(input: {
   writeFileSync(file, text);
   log(`What to Test for ${input.buildNumber}:\n${text.trim()}`);
   const set = spawn(
-    'scripts/agent-secrets.sh',
+    'scripts/apple-key.sh',
     [
       'run',
       '--',
@@ -589,7 +582,7 @@ function setNote(input: {
       file,
     ],
     {
-      env: { ...unattended, {{ENV}}_AGENTS_AUTH: 'local' },
+      env: unattended,
       stdio: 'inherit',
       timeout: 40 * 60 * 1000,
     },
@@ -630,15 +623,6 @@ function install() {
   refuseWhileBuilding();
   const plist = launchAgentPlist({
     bun: process.execPath,
-    // The note step signs in to Infisical locally (scripts/agent-secrets.sh);
-    // the project id is not a secret and stays on this Mac.
-    env: process.env.{{ENV}}_AGENTS_INFISICAL_PROJECT
-      ? {
-          {{ENV}}_AGENTS_AUTH: 'local',
-          {{ENV}}_AGENTS_INFISICAL_PROJECT:
-            process.env.{{ENV}}_AGENTS_INFISICAL_PROJECT,
-        }
-      : undefined,
     log: join(homedir(), 'Library/Logs/{{SLUG}}-testflight.log'),
     path: [
       dirname(process.execPath),

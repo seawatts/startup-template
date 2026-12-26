@@ -17,7 +17,7 @@ What `--parts ios` expects of the app, how to turn each piece on, and what it wa
 ## Turning it on
 
 1. `bun ios:compile`, then `bun ios:test` on the Mac. `bun ios:status` should show every lane free afterwards.
-2. App Store Connect API key: the owner creates it and puts it in the secret manager. `scripts/agent-secrets.sh names` lists the names; nothing prints a value.
+2. App Store Connect API key: the owner makes one in App Store Connect and runs `scripts/apple-key.sh save <key id> <issuer id> <file>` on the Mac, once for all apps of the team, then deletes the file. It stays in the login keychain, and `scripts/apple-key.sh check` says whether it is there. Any program of that Mac user can ask for it, so only the owner's own account has it.
 3. `bun ios:archive` once by hand, with no upload. Fix signing here, not in the agent.
 4. TestFlight: make a second clone at `~/<checkout>-release`, run `bun ios:testflight install` in it, merge a small iPhone change and check `bun scripts/testflight-lag.ts 0.5`. Internal testers only.
 5. With `runner: self-hosted`: `bun ios:runner install`, start `ios-ui.yml` once by hand, then let the nightly run.

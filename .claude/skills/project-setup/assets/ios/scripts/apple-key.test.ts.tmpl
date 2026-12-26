@@ -1,0 +1,94 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+// scripts/apple-key.sh against a fake `security` that keeps its items in a
+// folder, so no test ever touches a real keychain or sees a real key.
+const script = resolve(import.meta.dir, 'apple-key.sh');
+const privateKey =
+  '-----BEGIN PRIVATE KEY-----\nmade-up-line-one\nmade-up-line-two\n-----END PRIVATE KEY-----';
+let folder: string;
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'apple-key-'));
+  await Bun.write(join(folder, 'key.p8'), `${privateKey}\n`);
+  await Bun.write(
+    join(folder, 'bin/security'),
+    `#!/bin/bash
+printf '%s\\n' "$*" >>"$ITEMS.seen"
+mkdir -p "$ITEMS"
+if [ "$1" = -i ]; then
+  while read -r _ _ _ _ _ account _ value; do printf '%s' "$value" >"$ITEMS/$account"; done
+  exit 0
+fi
+cat "$ITEMS/$5" 2>/dev/null || exit 44
+`,
+  );
+  await Bun.$`chmod 700 ${join(folder, 'bin/security')}`;
+});
+afterAll(() => rm(folder, { force: true, recursive: true }));
+
+async function run(args: string[], items = 'items') {
+  const child = Bun.spawn(['/bin/bash', script, ...args], {
+    env: {
+      ITEMS: join(folder, items),
+      PATH: `${folder}/bin:/usr/bin:/bin`,
+    },
+    stderr: 'pipe',
+    stdout: 'pipe',
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { code, stderr, stdout };
+}
+const save = (items?: string) =>
+  run(['save', 'KEY123', 'issuer-456', join(folder, 'key.p8')], items);
+
+test('a saved key reaches one command whole, and no command line', async () => {
+  const saved = await save();
+  expect(saved.code).toBe(0);
+  expect(saved.stdout).not.toContain('made-up-line');
+  const result = await run([
+    'run',
+    '--',
+    'bash',
+    '-c',
+    'echo "$APP_STORE_CONNECT_KEY_ID $APP_STORE_CONNECT_ISSUER_ID"; echo "$APP_STORE_CONNECT_PRIVATE_KEY"',
+  ]);
+  expect(result.stdout).toBe(`KEY123 issuer-456\n${privateKey}\n`);
+  const seen = await Bun.file(join(folder, 'items.seen')).text();
+  expect(seen).toContain('-i');
+  expect(seen).not.toContain('KEY123');
+  expect(seen).not.toContain(Buffer.from(privateKey).toString('base64', 0, 30));
+});
+
+test('check says whether the key is there and shows nothing', async () => {
+  await save('checked');
+  expect(await run(['check'], 'checked')).toEqual({
+    code: 0,
+    stderr: '',
+    stdout: '',
+  });
+  const missing = await run(['check'], 'empty');
+  expect(missing.code).toBe(1);
+  expect(missing.stderr).toContain('no App Store Connect key');
+});
+
+test('without a key the command is not run', async () => {
+  const result = await run(['run', '--', 'echo', 'ran'], 'empty');
+  expect(result.code).toBe(1);
+  expect(result.stdout).toBe('');
+});
+
+test('what would print or keep the key is refused, and so is a wrong file', async () => {
+  for (const command of [['env'], ['printenv'], ['bash'], ['sh', '-i']])
+    expect((await run(['run', '--', ...command])).code).toBe(2);
+  expect((await run(['save', 'KEY123', 'issuer-456', script])).code).toBe(2);
+  expect(
+    (await run(['save', 'KEY 1', 'issuer', join(folder, 'key.p8')])).code,
+  ).toBe(2);
+});

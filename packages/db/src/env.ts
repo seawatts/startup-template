@@ -18,7 +18,7 @@ export const env = createEnv({
 
   // One login role per job (docs/agents/database-roles.md). POSTGRES_URL is
   // the web role. A role's URL that is not set falls back to POSTGRES_URL,
-  // which is only right before the one-time bootstrap has made the roles.
+  // which is only right before the roles are made.
   server: {
     POSTGRES_AUTH_URL: z.string().url().optional(),
     POSTGRES_MIGRATOR_URL: z.string().url().optional(),

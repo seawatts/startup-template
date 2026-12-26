@@ -55,7 +55,7 @@ export type RoleResult = {
 };
 
 // Hex only, so it needs no escaping in SQL or in a URL.
-export const newPassword = () => randomBytes(24).toString('hex');
+const newPassword = () => randomBytes(24).toString('hex');
 const identifier = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /**
@@ -68,11 +68,8 @@ const identifier = (name: string) => `"${name.replace(/"/g, '""')}"`;
 export async function ensureRoles(
   admin: Sql,
   {
-    passwords = {},
     resetPasswords = false,
   }: {
-    /** Passwords chosen (and stored) before the roles are made. */
-    passwords?: Partial<Record<Job, string>>;
     resetPasswords?: boolean;
   } = {},
 ): Promise<RoleResult[]> {
@@ -85,7 +82,7 @@ export async function ensureRoles(
         rolbypassrls as bypass
       from pg_roles where rolname = ${role}`;
     if (!existing) {
-      const password = passwords[job] ?? newPassword();
+      const password = newPassword();
       await admin.unsafe(
         `create role ${identifier(role)} ${attributes(job)} password '${password}'`,
       );
@@ -170,26 +167,12 @@ async function giveSchemaToMigrator(admin: Sql) {
   for (const { statement } of owned) await admin.unsafe(statement);
 }
 
-/** The jobs whose roles do not exist yet. */
-export async function missingRoles(admin: Sql): Promise<Job[]> {
-  const found = await admin<{ rolname: string }[]>`
-    select rolname from pg_roles where rolname = any(${jobs.map(roleName)})`;
-  return jobs.filter(
-    (job) => !found.some((row) => row.rolname === roleName(job)),
-  );
-}
-
 /**
- * A role's URL made from another URL to the same database. A pooler that
- * names the project in the user (`postgres.abcd`) keeps that
- * suffix.
+ * A role's URL made from another URL to the same database.
  */
 export function roleUrl(baseUrl: string, job: Job, password: string) {
   const url = new URL(baseUrl);
-  const suffix = url.username.includes('.')
-    ? url.username.slice(url.username.indexOf('.'))
-    : '';
-  url.username = `${roleName(job)}${suffix}`;
+  url.username = roleName(job);
   url.password = password;
   return url.toString();
 }

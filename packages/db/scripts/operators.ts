@@ -10,8 +10,8 @@ import { Users } from '../src/schema/users';
 //   bun operators add person@example.com
 //   bun operators remove person@example.com
 //
-// Runs against the database in POSTGRES_AUTH_URL (the auth role). For a hosted database wrap it:
-// `bun with-env bun operators add person@example.com`. The person signs up
+// Runs against the database in POSTGRES_AUTH_URL (the auth role), after
+// `. ./.env.database.local` on this machine. The person signs up
 // first; the console also requires their email to be verified.
 
 const [command = 'list', email] = process.argv.slice(2);

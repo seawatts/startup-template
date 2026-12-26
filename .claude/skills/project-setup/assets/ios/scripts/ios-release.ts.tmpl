@@ -12,7 +12,7 @@
  *
  * With APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID and
  * APP_STORE_CONNECT_PRIVATE_KEY set (the Mac agent runs it through
- * scripts/agent-secrets.sh), xcodebuild signs in with that App Store Connect
+ * scripts/apple-key.sh), xcodebuild signs in with that App Store Connect
  * key instead of Xcode's Apple Account, whose session expires on its own and
  * stopped uploads for days. xcodebuild reads the key only from a
  * file, so the .p8 goes to a private temporary folder for this one run and is

@@ -13,7 +13,6 @@
       "Bash(grep:*)",
       "Bash(rg:*)",
       "mcp__ide__getDiagnostics",
-      "Bash(infisical run:*)",
       "Bash(mkdir:*)",
       "Bash(find:*)",
       "Bash(USE_LOCAL_DB=true bun test packages/integ-test/src/events-requests.test.ts)",

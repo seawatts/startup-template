@@ -1,6 +1,5 @@
 {
   "dependencies": {
-    "@clack/prompts": "1.1.0",
     "@seawatts/api-contracts": "workspace:*"
   },
   "devDependencies": {

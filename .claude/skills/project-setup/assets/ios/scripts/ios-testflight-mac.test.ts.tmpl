@@ -26,9 +26,9 @@ import {
 } from './ios-testflight-mac';
 
 describe('Mac TestFlight agent', () => {
-  test('uploads with the App Store Connect key when the agents project is set', () => {
-    expect(buildCommand('202612040300', 'proj', '/bin/bun')).toEqual([
-      'scripts/agent-secrets.sh',
+  test('uploads with the App Store Connect key when the Mac has it', () => {
+    expect(buildCommand('202612040300', true, '/bin/bun')).toEqual([
+      'scripts/apple-key.sh',
       [
         'run',
         '--',
@@ -39,7 +39,7 @@ describe('Mac TestFlight agent', () => {
         '202612040300',
       ],
     ]);
-    expect(buildCommand('1', undefined, '/bin/bun')).toEqual([
+    expect(buildCommand('1', false, '/bin/bun')).toEqual([
       '/bin/bun',
       ['scripts/ios-release.ts', '--upload', '--build-number', '1'],
     ]);
@@ -160,25 +160,6 @@ describe('Mac TestFlight agent', () => {
       /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/,
     );
     expect(plist).not.toContain('LowPriorityIO');
-  });
-
-  test('the agent carries the Infisical project for the note step when given', () => {
-    const plist = launchAgentPlist({
-      bun: '/Users/demo/.bun/bin/bun',
-      env: {
-        {{ENV}}_AGENTS_AUTH: 'local',
-        {{ENV}}_AGENTS_INFISICAL_PROJECT: 'demo-project',
-      },
-      log: '/Users/demo/Library/Logs/{{SLUG}}-testflight.log',
-      path: '/usr/bin',
-      repo: '/Users/demo/src/{{SLUG}}-testflight',
-    });
-    expect(plist).toMatch(
-      /<key>{{ENV}}_AGENTS_INFISICAL_PROJECT<\/key>\s*<string>demo-project<\/string>/,
-    );
-    expect(plist).toMatch(
-      /<key>{{ENV}}_AGENTS_AUTH<\/key>\s*<string>local<\/string>/,
-    );
   });
 
   test('adds up an app folder, nested bundles included', () => {
