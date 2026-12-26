@@ -1,5 +1,6 @@
 import { getSessionCookie } from 'better-auth/cookies';
 import { type NextRequest, NextResponse } from 'next/server';
+import { cookiePrefix } from './session-options';
 import { readSession } from './session-reader';
 
 export interface AuthMiddlewareOptions {
@@ -36,7 +37,7 @@ const defaultOptions: AuthMiddlewareOptions = {
 export async function getSessionFromRequest(request: NextRequest) {
   // No session cookie (either name: production adds the `__Secure-` prefix)
   // means no session; skip the lookup.
-  if (!getSessionCookie(request)) return null;
+  if (!getSessionCookie(request, { cookiePrefix })) return null;
   try {
     // The session-only reader: the proxy runs in front of every page and
     // needs none of the sign-in code.

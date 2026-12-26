@@ -30,8 +30,13 @@ export const env = createEnv({
     // Optional: Override the base URL for local development
     // Set this to your local IP (e.g., http://192.168.0.19:3000) for Expo Go OAuth
     BETTER_AUTH_URL: z.url().optional(),
-    GOOGLE_CLIENT_ID: z.string(),
-    GOOGLE_CLIENT_SECRET: z.string(),
+    // The app's own registration at Google, or LOGIN_* from seacloud: one of
+    // the two is needed (sign-in-source.ts).
+    GOOGLE_CLIENT_ID: z.string().optional(),
+    GOOGLE_CLIENT_SECRET: z.string().optional(),
+    LOGIN_CLIENT_ID: z.string().optional(),
+    LOGIN_CLIENT_SECRET: z.string().optional(),
+    LOGIN_URL: z.url().optional(),
     NODE_ENV: z
       .enum(['development', 'production', 'test'])
       .default('development'),
