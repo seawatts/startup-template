@@ -17,6 +17,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       theme={theme as ToasterProps['theme']}
+      toastOptions={{
+        // Sonner's own color follows its theme, not the page's.
+        classNames: { description: 'text-muted-foreground!' },
+      }}
       {...props}
     />
   );
