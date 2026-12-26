@@ -4,16 +4,8 @@ import { OrgMembers, Orgs } from '@seawatts/db/schema/organizations';
 import { Users } from '@seawatts/db/schema/users';
 import { inTenant } from '@seawatts/db/transaction';
 import { generateRandomName, generateUniqueOrgName } from '@seawatts/id';
-import {
-  BILLING_INTERVALS,
-  createSubscription,
-  getFreePlanPriceId,
-  PLAN_TYPES,
-  upsertStripeCustomer,
-} from '@seawatts/stripe';
+import { paymentsOn } from '@seawatts/stripe/payments';
 import { eq } from 'drizzle-orm';
-import type Stripe from 'stripe';
-import { storedSubscriptionStatus } from './subscription-status';
 
 type Transaction = Parameters<Parameters<typeof authDb.transaction>[0]>[0];
 
@@ -147,89 +139,6 @@ async function upsertOrgInDatabase({
   return org;
 }
 
-async function updateOrgWithStripeCustomerId({
-  orgId,
-  stripeCustomerId,
-  tx,
-}: {
-  orgId: string;
-  stripeCustomerId: string;
-  tx: Transaction;
-}) {
-  await tx
-    .update(Orgs)
-    .set({
-      stripeCustomerId,
-      updatedAt: new Date(),
-    })
-    .where(eq(Orgs.id, orgId));
-}
-
-async function autoSubscribeToFreePlan({
-  customerId,
-  orgId,
-  tx,
-}: {
-  customerId: string;
-  orgId: string;
-  tx: Transaction;
-}) {
-  try {
-    // Get the free plan price ID
-    const freePriceId = await getFreePlanPriceId();
-    if (!freePriceId) {
-      console.error(
-        `Failed to get free plan price ID for orgId: ${orgId}, customerId: ${customerId}`,
-      );
-      return null;
-    }
-
-    // Create subscription to free plan
-    const subscription = await createSubscription({
-      billingInterval: BILLING_INTERVALS.MONTHLY,
-      customerId,
-      orgId,
-      planType: PLAN_TYPES.FREE,
-      priceId: freePriceId,
-    });
-
-    if (!subscription) {
-      console.error(
-        `Failed to create subscription for orgId: ${orgId}, customerId: ${customerId}, priceId: ${freePriceId}`,
-      );
-      return null;
-    }
-
-    // Update org with subscription info
-    await tx
-      .update(Orgs)
-      .set({
-        stripeCustomerId: customerId,
-        stripeSubscriptionId: subscription.id,
-        stripeSubscriptionStatus: storedSubscriptionStatus(subscription.status),
-        updatedAt: new Date(),
-      })
-      .where(eq(Orgs.id, orgId));
-
-    console.log(
-      `Auto-subscribed org ${orgId} to free plan with subscription ${subscription.id}`,
-    );
-    return subscription;
-  } catch (error) {
-    if (error instanceof Error) {
-      console.error(
-        `Failed to auto-subscribe to free plan for orgId: ${orgId}, customerId: ${customerId}. Original error: ${error.message}`,
-      );
-    } else {
-      console.error(
-        `Failed to auto-subscribe to free plan for orgId: ${orgId}, customerId: ${customerId}`,
-      );
-    }
-    // Don't throw error - org creation should still succeed
-    return null;
-  }
-}
-
 type OrgSummary = UpsertOrgResult['org'];
 
 // An existing organization: make sure the person is a member of it.
@@ -349,8 +258,6 @@ export async function upsertOrg({
       throw new Error(`User not found for userId: ${userId}`);
     }
 
-    const userEmail = existingUser.email;
-
     // Generate unique org ID if not provided
     const finalOrgId = orgId || generateRandomName();
     let finalOrgName = name;
@@ -395,66 +302,18 @@ export async function upsertOrg({
       tx,
     });
 
-    // Create or update Stripe customer
-    console.log(
-      'Creating/updating Stripe customer for org:',
-      org.id,
-      'name:',
-      finalOrgName,
-    );
-
-    let stripeCustomer: Stripe.Customer;
-    try {
-      stripeCustomer = await upsertStripeCustomer({
-        additionalMetadata: {
-          orgName: finalOrgName,
+    // The Stripe SDK loads only in an app with payments on.
+    const billing = paymentsOn()
+      ? await (await import('./org-billing')).startOrgBilling({
+          email: existingUser.email,
+          org,
+          tx,
           userId,
-        },
-        email: userEmail,
-        name: finalOrgName,
-        orgId: org.id,
-      });
-      if (!stripeCustomer) {
-        throw new Error(
-          `Failed to create or get Stripe customer for orgId: ${org.id}, name: ${finalOrgName}, email: ${userEmail}`,
-        );
-      }
-    } catch (error) {
-      if (error instanceof Error) {
-        throw new Error(
-          `Failed to create or get Stripe customer for orgId: ${org.id}, name: ${finalOrgName}, email: ${userEmail}. Original error: ${error.message}`,
-        );
-      }
-      throw new Error(
-        `Failed to create or get Stripe customer for orgId: ${org.id}, name: ${finalOrgName}, email: ${userEmail}`,
-      );
-    }
-
-    console.log(
-      'Stripe customer created/updated:',
-      stripeCustomer.id,
-      'for org:',
-      org.id,
-    );
-
-    // Update org in database with Stripe customer ID
-    await updateOrgWithStripeCustomerId({
-      orgId: org.id,
-      stripeCustomerId: stripeCustomer.id,
-      tx,
-    });
-
-    // Auto-subscribe to free plan only if org doesn't already have a subscription
-    if (!org.stripeSubscriptionId) {
-      await autoSubscribeToFreePlan({
-        customerId: stripeCustomer.id,
-        orgId: org.id,
-        tx,
-      });
-    }
+        })
+      : {};
 
     return joinOrg({
-      org: { ...org, stripeCustomerId: stripeCustomer.id },
+      org: { ...org, ...billing },
       tx,
       userId,
     });

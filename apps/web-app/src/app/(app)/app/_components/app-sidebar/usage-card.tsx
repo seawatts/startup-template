@@ -2,7 +2,7 @@
 
 import { MetricButton } from '@seawatts/analytics/components';
 import { useActiveOrganization } from '@seawatts/auth/client';
-import { useIsEntitled } from '@seawatts/stripe/guards/client';
+import { useIsEntitled, usePaymentsOn } from '@seawatts/stripe/guards/client';
 import {
   Card,
   CardContent,
@@ -141,6 +141,7 @@ function useWebhookUsage(): UsageData {
 export function UsageCard() {
   const { data: activeOrg } = useActiveOrganization();
   const isEntitled = useIsEntitled('unlimited_webhook_events');
+  const paymentsOn = usePaymentsOn();
   const usage = useWebhookUsage();
 
   const checkout = useCheckout();
@@ -156,7 +157,7 @@ export function UsageCard() {
     }
   };
 
-  if (isEntitled) {
+  if (!paymentsOn || isEntitled) {
     return null;
   }
 

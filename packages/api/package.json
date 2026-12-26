@@ -8,6 +8,7 @@
     "@seawatts/api-contracts": "workspace:*",
     "@seawatts/auth": "workspace:*",
     "@seawatts/db": "workspace:*",
+    "@seawatts/email": "workspace:*",
     "@seawatts/id": "workspace:*",
     "@seawatts/logger": "workspace:*",
     "@seawatts/stripe": "workspace:*",

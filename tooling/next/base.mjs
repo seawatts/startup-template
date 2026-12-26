@@ -47,6 +47,7 @@ const nextConfig = {
     '@seawatts/api',
     '@seawatts/auth',
     '@seawatts/db',
+    '@seawatts/email',
     '@seawatts/id',
     '@seawatts/ui',
     '@seawatts/logger',

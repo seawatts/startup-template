@@ -43,17 +43,7 @@ export const auth = betterAuth({
       invitationExpiresIn: 60 * 60 * 24 * 7, // 7 days
       membershipLimit: 50,
       organizationLimit: 10,
-      sendInvitationEmail: async ({ email, organization, inviter }) => {
-        // TODO: Implement email sending using @seawatts/email package
-        console.log(
-          'Sending invitation email to',
-          email,
-          'for organization',
-          organization.name,
-          'from',
-          inviter.user.name,
-        );
-      },
+      // `orgMembers.invite` (packages/api) sends the email, if the app sends any.
     }),
   ],
 

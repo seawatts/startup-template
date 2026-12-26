@@ -8,27 +8,45 @@ import {
   PLAN_TYPES,
   stripe,
 } from '@seawatts/stripe';
-import type { EntitlementsRecord } from '@seawatts/stripe/guards/entitlement-types';
+import {
+  ALL_ENTITLEMENTS,
+  type EntitlementsRecord,
+} from '@seawatts/stripe/guards/entitlement-types';
 import { customerEntitlements } from '@seawatts/stripe/guards/entitlements-server';
 import { subscriptionInfo } from '@seawatts/stripe/guards/subscription-server';
+import { paymentsOn } from '@seawatts/stripe/payments';
 import { eq } from 'drizzle-orm';
 import type Stripe from 'stripe';
 import { z } from 'zod';
 import { protectedProcedure, publicProcedure } from '../orpc';
 import { storedSubscriptionStatus } from '../services/subscription-status';
 
+// Everything here but `access` needs Stripe. An app without a key has payments
+// off, and says so instead of failing inside the SDK.
+const billingProcedure = protectedProcedure.use(({ next }) => {
+  if (!paymentsOn())
+    throw new ORPCError('NOT_FOUND', {
+      message: 'Payments are off in this app.',
+    });
+  return next();
+});
+
 export const billingRouter = {
   // What the app's plan guards read (StripeProvider): the subscription flags
   // and the entitlements of the active organization. Signed out, or with no
   // organization yet, it answers "no plan" instead of failing, because the
-  // provider wraps the marketing pages too.
+  // provider wraps the marketing pages too. With payments off everyone has
+  // everything.
   access: publicProcedure
     .route({ method: 'GET' })
     .handler(async ({ context: ctx }) => {
       const none = {
         entitlements: {} as EntitlementsRecord,
+        payments: true,
         subscriptionInfo: subscriptionInfo(null, null),
       };
+      if (!paymentsOn())
+        return { ...none, entitlements: ALL_ENTITLEMENTS, payments: false };
       if (!ctx.auth.orgId) return none;
       const [org] = await ctx.authDb
         .select({
@@ -43,12 +61,13 @@ export const billingRouter = {
         entitlements: org.customerId
           ? await customerEntitlements(org.customerId)
           : none.entitlements,
+        payments: true,
         subscriptionInfo: subscriptionInfo(org.status, org.customerId),
       };
     }),
 
   // Cancel subscription at period end
-  cancelSubscription: protectedProcedure.handler(async ({ context: ctx }) => {
+  cancelSubscription: billingProcedure.handler(async ({ context: ctx }) => {
     if (!ctx.auth.orgId)
       throw new ORPCError('BAD_REQUEST', {
         message: 'Organization ID is required',
@@ -98,7 +117,7 @@ export const billingRouter = {
   }),
 
   // Create a billing portal session for managing existing subscription
-  createBillingPortalSession: protectedProcedure
+  createBillingPortalSession: billingProcedure
     .input(
       z.object({
         returnUrl: z.string().url(),
@@ -141,7 +160,7 @@ export const billingRouter = {
     }),
 
   // Create a checkout session for new subscription
-  createCheckoutSession: protectedProcedure
+  createCheckoutSession: billingProcedure
     .input(
       z.object({
         billingInterval: z.enum(['monthly', 'yearly']).default('monthly'),
@@ -233,7 +252,7 @@ export const billingRouter = {
     }),
 
   // Get organization billing details
-  getBillingDetails: protectedProcedure
+  getBillingDetails: billingProcedure
     .route({ method: 'GET' })
     .handler(async ({ context: ctx }) => {
       if (!ctx.auth.orgId)
@@ -263,7 +282,7 @@ export const billingRouter = {
     }),
 
   // Get invoices for the current organization
-  getInvoices: protectedProcedure
+  getInvoices: billingProcedure
     .input(
       z.object({
         limit: z.number().min(1).max(100).default(20),
@@ -308,7 +327,7 @@ export const billingRouter = {
     }),
 
   // Get subscription details from Stripe
-  getSubscriptionDetails: protectedProcedure
+  getSubscriptionDetails: billingProcedure
     .route({ method: 'GET' })
     .handler(async ({ context: ctx }) => {
       if (!ctx.auth.orgId)
@@ -369,7 +388,7 @@ export const billingRouter = {
       }
     }),
   // Get subscription status for the current organization
-  getSubscriptionStatus: protectedProcedure
+  getSubscriptionStatus: billingProcedure
     .route({ method: 'GET' })
     .handler(async ({ context: ctx }) => {
       if (!ctx.auth.orgId)
@@ -419,7 +438,7 @@ export const billingRouter = {
     }),
 
   // Get usage-based billing information
-  getUsageInfo: protectedProcedure
+  getUsageInfo: billingProcedure
     .route({ method: 'GET' })
     .handler(async ({ context: ctx }) => {
       if (!ctx.auth.orgId)
@@ -473,54 +492,52 @@ export const billingRouter = {
     }),
 
   // Reactivate subscription (remove cancel at period end)
-  reactivateSubscription: protectedProcedure.handler(
-    async ({ context: ctx }) => {
-      if (!ctx.auth.orgId)
-        throw new ORPCError('BAD_REQUEST', {
-          message: 'Organization ID is required',
-        });
+  reactivateSubscription: billingProcedure.handler(async ({ context: ctx }) => {
+    if (!ctx.auth.orgId)
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'Organization ID is required',
+      });
 
-      const org = await ctx.authDb
-        .select()
-        .from(Orgs)
-        .where(eq(Orgs.id, ctx.auth.orgId))
-        .limit(1)
-        .then((rows) => rows[0]);
+    const org = await ctx.authDb
+      .select()
+      .from(Orgs)
+      .where(eq(Orgs.id, ctx.auth.orgId))
+      .limit(1)
+      .then((rows) => rows[0]);
 
-      if (!org || !org.stripeSubscriptionId) {
-        throw new ORPCError('BAD_REQUEST', {
-          message: 'No active subscription found',
-        });
-      }
+    if (!org || !org.stripeSubscriptionId) {
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'No active subscription found',
+      });
+    }
 
-      try {
-        const subscription = (await stripe.subscriptions.update(
-          org.stripeSubscriptionId,
-          {
-            cancel_at_period_end: false,
-          },
-        )) as Stripe.Subscription;
+    try {
+      const subscription = (await stripe.subscriptions.update(
+        org.stripeSubscriptionId,
+        {
+          cancel_at_period_end: false,
+        },
+      )) as Stripe.Subscription;
 
-        // Update local database
-        await ctx.authDb
-          .update(Orgs)
-          .set({
-            stripeSubscriptionStatus: storedSubscriptionStatus(
-              subscription.status,
-            ),
-          })
-          .where(eq(Orgs.id, ctx.auth.orgId));
+      // Update local database
+      await ctx.authDb
+        .update(Orgs)
+        .set({
+          stripeSubscriptionStatus: storedSubscriptionStatus(
+            subscription.status,
+          ),
+        })
+        .where(eq(Orgs.id, ctx.auth.orgId));
 
-        return {
-          cancelAtPeriodEnd: subscription.cancel_at_period_end,
-          success: true,
-        };
-      } catch (error) {
-        console.error('Error reactivating subscription:', error);
-        throw new ORPCError('BAD_REQUEST', {
-          message: 'Failed to reactivate subscription',
-        });
-      }
-    },
-  ),
+      return {
+        cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        success: true,
+      };
+    } catch (error) {
+      console.error('Error reactivating subscription:', error);
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'Failed to reactivate subscription',
+      });
+    }
+  }),
 };

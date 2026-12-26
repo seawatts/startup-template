@@ -218,6 +218,7 @@
         "@seawatts/api-contracts": "workspace:*",
         "@seawatts/auth": "workspace:*",
         "@seawatts/db": "workspace:*",
+        "@seawatts/email": "workspace:*",
         "@seawatts/id": "workspace:*",
         "@seawatts/logger": "workspace:*",
         "@seawatts/stripe": "workspace:*",
@@ -300,11 +301,9 @@
       "dependencies": {
         "@react-email/components": "1.0.8",
         "@react-email/render": "2.0.4",
-        "@t3-oss/env-core": "0.13.10",
         "react": "catalog:",
         "react-dom": "catalog:",
         "resend": "6.38.1",
-        "zod": "catalog:",
       },
       "devDependencies": {
         "@seawatts/tsconfig": "workspace:*",
@@ -4439,8 +4438,6 @@
     "@rollup/pluginutils/estree-walker": ["estree-walker@2.0.2", "", {}, "sha512-Rfkk/Mp/DL7JVje3u18FxFujQlTNR2q6QfMSMB7AvCBx91NGj/ba3kCfza0f6dVDbw7YlRf/nDrn7pQrCCyQ/w=="],
 
     "@rollup/pluginutils/picomatch": ["picomatch@4.0.3", "", {}, "sha512-5gTmgEY/sqK6gFXLIsQNH19lWb4ebPDLA4SdLP7dsWkIXHWlG66oPuVvXSGFPppYZz8ZDZq0dYYrbHfBCVUb1Q=="],
-
-    "@seawatts/email/@t3-oss/env-core": ["@t3-oss/env-core@0.13.10", "", { "peerDependencies": { "arktype": "^2.1.0", "typescript": ">=5.0.0", "valibot": "^1.0.0-beta.7 || ^1.0.0", "zod": "^3.24.0 || ^4.0.0" }, "optionalPeers": ["arktype", "typescript", "valibot", "zod"] }, "sha512-NNFfdlJ+HmPHkLi2HKy7nwuat9SIYOxei9K10lO2YlcSObDILY7mHZNSHsieIM3A0/5OOzw/P/b+yLvPdaG52g=="],
 
     "@selderee/plugin-htmlparser2/domhandler": ["domhandler@5.0.3", "", { "dependencies": { "domelementtype": "^2.3.0" } }, "sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w=="],
 

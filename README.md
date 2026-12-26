@@ -66,8 +66,8 @@ bun dev:next          # Web app only
 - **UI** (`packages/ui`): shadcn/ui components shared across apps
 - **AI** (`packages/ai`): AI SDK models through OpenRouter, each call recorded without its content (`docs/agents/ai.md`)
 - **Analytics** (`packages/analytics`): product events and errors, sent to the host as OpenTelemetry log records
-- **Payments** (`packages/stripe`): Stripe integration
-- **Email** (`packages/email`): Resend email service
+- **Payments** (`packages/stripe`): Stripe, off until the app has a key
+- **Email** (`packages/email`): Resend, off until the app has a key
 - **State** (`packages/zustand`): Global state management
 
 ## AI Code Generation Benefits

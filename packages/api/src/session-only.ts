@@ -44,11 +44,16 @@ export const sessionOnly: Record<string, string> = {
   'org.checkNameAvailability': 'A form helper for the app.',
   'org.delete': 'Deleting an organization is done by its owner, signed in.',
   'org.upsert': 'Creating an organization starts from a signed-in person.',
+  'orgMembers.acceptInvitation': 'A person joins themselves, signed in.',
+  'orgMembers.invitation': 'Read by the person who was invited, signed in.',
+  'orgMembers.invitations': "Holds the invited people's addresses.",
   'orgMembers.invite':
     "Better Auth's invitation API reads the signed-in session itself.",
   'orgMembers.leave': 'A person leaves an organization themselves, signed in.',
   'orgMembers.remove':
     "Better Auth's member API reads the signed-in session itself.",
+  'orgMembers.revokeInvitation':
+    'Goes through Better Auth, which reads the signed-in session.',
   'orgMembers.updateRole':
     "Better Auth's member API reads the signed-in session itself.",
   'user.delete': 'Deleting an account is done by its owner, signed in.',

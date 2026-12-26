@@ -289,7 +289,7 @@ export function OnboardingForm({
         userId: user.id,
       });
 
-      // Create organization with Stripe integration
+      // Create the organization
       const orgResult = await createOrganization({
         name: data.orgName,
       });
@@ -298,7 +298,7 @@ export function OnboardingForm({
         throw new Error('Failed to create organization');
       }
 
-      console.log('Organization created with Stripe integration:', {
+      console.log('Organization created:', {
         apiKeyId: orgResult.apiKey?.id,
         orgId: orgResult.org.id,
         orgName: orgResult.org.name,

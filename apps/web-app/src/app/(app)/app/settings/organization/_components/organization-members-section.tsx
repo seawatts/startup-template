@@ -125,12 +125,12 @@ export function OrganizationMembersSection() {
             <div className="space-y-4">
               {members?.map((member) => (
                 <div
-                  className="flex items-center justify-between"
+                  className="flex items-center justify-between gap-3"
                   key={member.id}
                 >
-                  <div className="flex items-center gap-3 border-l-2 border-secondary">
-                    <span className="text-sm pl-2">{member.user.name}</span>
-                    <span className="text-xs text-muted-foreground">
+                  <div className="flex min-w-0 flex-col border-l-2 border-secondary pl-2 sm:flex-row sm:items-center sm:gap-3">
+                    <span className="truncate text-sm">{member.user.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">
                       {member.user.email}
                     </span>
                   </div>

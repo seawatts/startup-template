@@ -25,6 +25,10 @@ export const productEvents = {
   connected_app_token_refused: ['grant_type', 'error'],
   // A button or link that names itself (MetricButton, MetricLink).
   control_clicked: ['control', 'location'],
+  // One per email the app tried to send.
+  email_sent: ['kind', 'ok'],
+  invitation_accepted: [],
+  invitation_revoked: [],
   link_created: ['custom_code'],
   link_deleted: [],
   link_updated: ['active'],

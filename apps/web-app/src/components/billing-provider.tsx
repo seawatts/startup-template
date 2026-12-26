@@ -16,6 +16,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     <StripeProvider
       entitlements={data?.entitlements}
       loading={isPending}
+      payments={data?.payments}
       subscriptionInfo={data?.subscriptionInfo}
     >
       {children}
