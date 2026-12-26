@@ -130,9 +130,9 @@ export function Navbar({ navs }: { navs?: NavItem[] }) {
               <div className="flex items-center space-x-4">
                 <Link
                   className="bg-primary h-8 hidden md:flex items-center justify-center text-sm font-normal tracking-wide rounded-full text-primary-foreground w-fit px-4 shadow-[inset_0_1px_2px_rgba(255,255,255,0.25),0_3px_3px_-1.5px_rgba(16,24,40,0.06),0_1px_1px_rgba(16,24,40,0.08)] border border-white/[0.12]"
-                  href="/webhooks/create?utm_source=marketing-site&utm_medium=navbar-create-webhook-url"
+                  href="/sign-up?utm_source=marketing-site&utm_medium=navbar-get-started"
                 >
-                  Create Webhook URL
+                  Get started
                 </Link>
                 {isAuthenticated ? (
                   <Button
@@ -140,7 +140,7 @@ export function Navbar({ navs }: { navs?: NavItem[] }) {
                     className="hidden md:flex rounded-full"
                     variant="outline"
                   >
-                    <Link href="/dashboard?utm_source=marketing-site&utm_medium=navbar-dashboard">
+                    <Link href="/app/dashboard?utm_source=marketing-site&utm_medium=navbar-dashboard">
                       Dashboard
                     </Link>
                   </Button>
@@ -255,13 +255,13 @@ export function Navbar({ navs }: { navs?: NavItem[] }) {
                 <div className="flex flex-col gap-2">
                   <Link
                     className="bg-primary h-8 flex items-center justify-center text-sm font-normal tracking-wide rounded-full text-primary-foreground w-full px-4 shadow-[inset_0_1px_2px_rgba(255,255,255,0.25),0_3px_3px_-1.5px_rgba(16,24,40,0.06),0_1px_1px_rgba(16,24,40,0.08)] border border-white/[0.12] hover:bg-primary/80 transition-all ease-out active:scale-95"
-                    href="/webhooks/create?utm_source=marketing-site&utm_medium=navbar-create-webhook-url"
+                    href="/sign-up?utm_source=marketing-site&utm_medium=navbar-get-started"
                   >
-                    Create Webhook URL
+                    Get started
                   </Link>
                   {isAuthenticated ? (
                     <Button asChild className="rounded-full" variant="outline">
-                      <Link href="/dashboard?utm_source=marketing-site&utm_medium=navbar-dashboard">
+                      <Link href="/app/dashboard?utm_source=marketing-site&utm_medium=navbar-dashboard">
                         Dashboard
                       </Link>
                     </Button>

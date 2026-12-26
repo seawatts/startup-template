@@ -278,8 +278,7 @@ export function OnboardingForm({
           },
         );
 
-        // Redirect to webhook creation since organization already exists
-        router.push(`/app/webhooks/create?orgName=${data.orgName}`);
+        router.push('/app/dashboard');
         return;
       }
 
