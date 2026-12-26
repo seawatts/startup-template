@@ -58,6 +58,8 @@ export const KEEP = {
   simulator: 14 * DAY_MS,
   /** Temporary files of a runner or a check. */
   temporary: 2 * DAY_MS,
+  /** What an upload leaves, half a gigabyte each; nothing reads it again. */
+  upload: DAY_MS,
   /** A worktree's own iPhone build; builds run in the lanes. */
   worktreeBuild: DAY_MS,
   /** Xcode's own build folder for the app, and the web build. */
@@ -265,6 +267,15 @@ const holdsOurApp = (path: string) =>
       encoding: 'utf8',
     }).stdout ?? ''
   ).trim() !== '';
+
+/** The same for the zipped app an upload's checks leave. */
+const zipsOurApp = (path: string) =>
+  /(^|\/){{APP}}\.app\//m.test(
+    spawnSync('unzip', ['-Z1', path], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 ** 2,
+    }).stdout ?? '',
+  );
 
 const folders = (dir: string) =>
   existsSync(dir)
@@ -477,9 +488,12 @@ export function homeLeftovers(
     }
   }
   add('temporary files', [
-    ...oldEntries(temporary, KEEP.temporary, now, (name) =>
+    ...oldEntries(temporary, KEEP.upload, now, (name) =>
       name.startsWith('XcodeDistPipeline.'),
     ).filter(holdsOurApp),
+    ...oldEntries(temporary, KEEP.upload, now, (name) =>
+      /^DTAppAnalyzerExtractorOutput-.*\.zip$/.test(name),
+    ).filter(zipsOurApp),
     ...oldEntries(temporary, KEEP.temporary, now, (name) =>
       name.startsWith('{{SLUG}}-audit-'),
     ),

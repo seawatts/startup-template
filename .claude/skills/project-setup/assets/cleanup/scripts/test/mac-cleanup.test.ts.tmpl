@@ -1,6 +1,7 @@
 // The Mac cleanup (scripts/mac-cleanup.ts): only finished, clean, idle
 // worktrees go, only {{APP}}'s own leftovers do, and nothing a run is using.
 import { afterAll, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -233,9 +234,24 @@ test("Xcode's output is known by what is in it, not its name", () => {
     const at = new Date(now - 3 * DAY);
     utimesSync(path, at, at);
   }
+  // The upload's checks leave the app zipped, named after nobody either.
+  for (const app of ['{{APP}}', 'Other']) {
+    const name = `DTAppAnalyzerExtractorOutput-${app}.zip`;
+    writeFileSync(join(folder(`zip/Payload/${app}.app`, 0), app), 'x');
+    spawnSync('zip', ['-qr', join(uploads, name), `Payload/${app}.app`], {
+      cwd: join(home, 'zip'),
+    });
+    const at = new Date(now - 3 * DAY);
+    utimesSync(join(uploads, name), at, at);
+  }
   expect(
-    homeLeftovers(join(home, 'nobody'), uploads, now).map(({ path }) => path),
-  ).toEqual([join(uploads, 'XcodeDistPipeline.{{APP}}')]);
+    homeLeftovers(join(home, 'nobody'), uploads, now)
+      .map(({ path }) => path)
+      .sort(),
+  ).toEqual([
+    join(uploads, 'DTAppAnalyzerExtractorOutput-{{APP}}.zip'),
+    join(uploads, 'XcodeDistPipeline.{{APP}}'),
+  ]);
 });
 
 test('a queue simulator that grew too big is emptied, not deleted', () => {
